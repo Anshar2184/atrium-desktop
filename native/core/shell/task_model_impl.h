@@ -33,7 +33,17 @@ struct TaskScanRec {
     detail::TaskWinInfo info;
 };
 
+struct PendingClose {
+    HWND window = nullptr;
+    DWORD pid = 0;
+    ULONGLONG deadlineMs = 0;
+    bool wasVisible = false;
+    bool wasIconic = false;
+};
+
 struct TaskModel::Impl {
+    static constexpr UINT_PTR kCloseFallbackTimerId = 0xA703;
+
     HWND ui = nullptr;
     std::function<void()> onChanged;
     std::function<bool(const std::wstring&)> openExisting;
@@ -41,7 +51,7 @@ struct TaskModel::Impl {
     bool comOwned = false;
     UINT shellHookMsg = 0, readyMsg = 0, restoreMsg = 0;
     std::vector<HWINEVENTHOOK> hooks;
-    bool shellHooked = false, timerArmed = false, restoreTimerArmed = false, dirty = true, notify = false, showRunning = true;
+    bool shellHooked = false, timerArmed = false, restoreTimerArmed = false, closeTimerArmed = false, dirty = true, notify = false, showRunning = true;
 
     // UI-thread state.
     std::vector<detail::TaskPin> pins;
@@ -60,6 +70,7 @@ struct TaskModel::Impl {
     std::unordered_set<std::wstring> namesRequested;
     std::unordered_map<std::wstring, uint64_t> iconVersion;
     std::vector<PendingRestore> pendingRestores;
+    std::vector<PendingClose> pendingCloses;
 
     std::unique_ptr<detail::TaskIconWorker> iconWorker;
     std::unique_ptr<detail::TaskFallbackRunner> fallback;
@@ -114,6 +125,8 @@ struct TaskModel::Impl {
     std::optional<detail::LaunchPlan> PlanFor(const std::wstring& key);
     void DeferActivate(HWND h);
     void ProcessPendingRestores();
+    void EnqueuePendingClose(HWND window, DWORD pid, bool wasVisible, bool wasIconic);
+    void ProcessPendingCloses();
     void Activate(const std::wstring& key, HMONITOR monitor);
     std::vector<AppProcessIdentity> TerminationTargets(const std::wstring& key) const;
     std::wstring PinTarget(const std::wstring& key) const;

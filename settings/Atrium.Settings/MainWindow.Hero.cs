@@ -160,9 +160,10 @@ public sealed partial class MainWindow
         double statusExtra = s.StatusStyle == "icons" ? Math.Round(i * 1.3) : 0; // three icons: about an icon wider
         double rightW = (rightCount - (s.ShowClock ? 1 : 0) - (s.ShowDesktop ? 1 : 0)) * p +
             (s.ShowStatus ? statusExtra : 0) + clockW + deskW + Math.Max(0, rightCount - 1) * gap;
-        double launch = s.ShowLaunchpad ? p + gap : 0; // Launchpad, one slot right of the logo
+        int leftCount = (s.ShowStart ? 1 : 0) + (s.ShowLaunchpad ? 1 : 0);
+        double leftW = leftCount > 0 ? leftCount * p + (leftCount + 1) * gap : 0;
         double Content(int n) => Math.Max(2 * h,
-            2 * pad + p + 2 * gap + launch + n * p + Math.Max(0, n - 1) * gap + (rightCount > 0 ? 2 * sepGap + rightW : 0));
+            2 * pad + leftW + n * p + Math.Max(0, n - 1) * gap + (rightCount > 0 ? 2 * sepGap + rightW : 0));
         double mag = Math.Clamp(s.Magnify, 1, 2), pitch = p + gap;
         double stretch = mag > 1.001 ? Math.Ceiling((mag - 1) * pitch * 2.3) : 0;
         double maxW = Math.Max(2 * h, Math.Min(s.Width, (viewW - 16) / scale - stretch));
@@ -184,7 +185,7 @@ public sealed partial class MainWindow
         double statusLeft = Slot(p + statusExtra, s.ShowStatus), imeLeft = Slot(p, s.ImeStatus), trayLeft = Slot(p, s.ShowTray);
         double stacksLeft = Slot(p, s.ShowFolderStacks);
         double rightLeft = rightCount > 0 ? cursor + gap : barW - pad;
-        double appsMin = pad + p + 2 * gap + launch;
+        double appsMin = pad + leftW;
         double appsLeft = appsMin + Math.Max(0, (rightLeft - (rightCount > 0 ? 2 * sepGap : 0) - appsMin - (n * p + Math.Max(0, n - 1) * gap)) / 2);
         double reff = Math.Min(s.CornerRadius, Math.Min(h, barW) / 2);
 
@@ -209,11 +210,11 @@ public sealed partial class MainWindow
         return new BarGeometry(scale, bx, left, by, right - left, h * scale, reff * scale, maxW * scale,
             n, i * scale, p * scale, Math.Max(4, Math.Min(p / 2, reff - v)) * scale, appsLeft, pitch, by + v * scale,
             clockW > 0, X(clockLeft), clockW * scale, timePx * scale, datePx * scale, rightCount > 0 ? bx + (rightLeft - sepGap) * scale : -1,
-            bx + pad * scale, X(trayLeft), X(imeLeft), X(statusLeft), X(bellLeft),
+            s.ShowStart ? X(pad) : -1, X(trayLeft), X(imeLeft), X(statusLeft), X(bellLeft),
             k, centre, range,
             right - (lw - 10) * scale, by - 10 * scale, lw * scale, lh * scale, statusExtra * scale,
             deskLeft < 0 ? -1 : bx + (deskLeft + deskW / 2) * scale,
-            s.ShowLaunchpad ? X(pad + p + gap) : -1, X(musicLeft), X(stacksLeft));
+            s.ShowLaunchpad ? X(s.ShowStart ? pad + p + gap : pad) : -1, X(musicLeft), X(stacksLeft));
     }
 
     private void UpdateHero()

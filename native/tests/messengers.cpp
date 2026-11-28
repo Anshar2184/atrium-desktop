@@ -1,6 +1,7 @@
 #include "notice_actions.h"
 #include "shell/messengers.h"
 #include "shell/notification_listener.h"
+#include "shell/tray_model.h"
 #include "shell/wechat_source.h"
 #include "ui/notification_layout.h"
 
@@ -284,6 +285,40 @@ void CheckToastDiff()
             "toast diff");
 }
 
+void CheckMsixNoticeMatching()
+{
+    Require(ExtractPackageFamilyName(L"30904jthinking.EffishMail_vnfbjjvc1q4p6!App") == L"30904jthinking.effishmail_vnfbjjvc1q4p6",
+            "#160: ExtractPackageFamilyName extracts lowercase family from AUMID");
+    Require(ExtractPackageFamilyName(L"C:\\Program Files\\WindowsApps\\30904JThinking.EffishMail_0.2.6.0_x64__vnfbjjvc1q4p6\\EffishMail.exe") ==
+                L"30904jthinking.effishmail_vnfbjjvc1q4p6",
+            "#160: ExtractPackageFamilyName extracts lowercase family from WindowsApps exe");
+    Require(ExtractPackageFamilyName(L"D:\\Apps\\WindowsApps\\Foo.Bar_1.2.3_x64_res_pub\\app.exe") == L"foo.bar_pub",
+            "#160: ExtractPackageFamilyName skips version/arch/resource segments");
+    Require(ExtractPackageFamilyName(L"NoUnderscore!App").empty() && ExtractPackageFamilyName(L"C:\\Program Files\\Vendor\\App.exe").empty(),
+            "#160: ExtractPackageFamilyName rejects non-MSIX strings");
+
+    Notice effish;
+    effish.source = L"windows";
+    effish.app = L"邮件鱼";
+    effish.appId = L"30904jthinking.EffishMail_vnfbjjvc1q4p6!App";
+    effish.action = L"app:30904jthinking.EffishMail_vnfbjjvc1q4p6!App";
+
+    TrayIcon effishIcon;
+    effishIcon.exe = L"c:\\program files\\windowsapps\\30904jthinking.effishmail_0.2.6.0_x64__vnfbjjvc1q4p6\\effishmail.exe";
+    effishIcon.tip = L"";
+    Require(TrayIconMatchesNotice(effishIcon, effish), "#160: localized EffishMail notice matches WindowsApps tray icon via package family");
+
+    TrayIcon otherPublisherIcon;
+    otherPublisherIcon.exe = L"c:\\program files\\windowsapps\\other.effishmail_0.2.6.0_x64__aaaaaaaaaaaaa\\effishmail.exe";
+    Require(!TrayIconMatchesNotice(otherPublisherIcon, effish), "#160: different MSIX package family does not match");
+
+    Notice hostNotice;
+    hostNotice.trayHostKey = L"host-1";
+    TrayIcon hostIcon;
+    hostIcon.hostKey = L"host-1";
+    Require(TrayIconMatchesNotice(hostIcon, hostNotice), "#160: trayHostKey still matches hosted icon");
+}
+
 } // namespace
 
 int main()
@@ -353,6 +388,7 @@ int main()
     CheckWeChatThrottle();
     CheckNoticeRouting();
     CheckToastDiff();
+    CheckMsixNoticeMatching();
     if (g_failed)
         return 1;
     std::cout << "messengers: all checks passed\n";

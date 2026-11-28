@@ -135,6 +135,71 @@ void TaskModel::Impl::ProcessPendingRestores()
         Raise(h);
 }
 
+void TaskModel::Impl::EnqueuePendingClose(HWND window, DWORD pid, bool wasVisible, bool wasIconic)
+{
+    std::erase_if(pendingCloses, [window](const PendingClose& p) { return p.window == window; });
+    const ULONGLONG now = GetTickCount64();
+    pendingCloses.push_back({window, pid, now + 240, wasVisible, wasIconic});
+    ULONGLONG minDelay = 250;
+    for (const PendingClose& p : pendingCloses)
+        minDelay = std::min(minDelay, p.deadlineMs > now ? (p.deadlineMs - now) : 1);
+    if (SetTimer(ui, kCloseFallbackTimerId, static_cast<UINT>(std::clamp<ULONGLONG>(minDelay, 1, 250)), nullptr))
+        closeTimerArmed = true;
+}
+
+void TaskModel::Impl::ProcessPendingCloses()
+{
+    if (closeTimerArmed) {
+        KillTimer(ui, kCloseFallbackTimerId);
+        closeTimerArmed = false;
+    }
+    const ULONGLONG now = GetTickCount64();
+    std::vector<PendingClose> expired;
+    std::erase_if(pendingCloses, [&](const PendingClose& p) {
+        if (now < p.deadlineMs)
+            return false;
+        expired.push_back(p);
+        return true;
+    });
+    for (const PendingClose& p : expired) {
+        if (!IsWindow(p.window))
+            continue;
+        DWORD currentPid = 0;
+        GetWindowThreadProcessId(p.window, &currentPid);
+        if (p.pid == 0 || currentPid != p.pid)
+            continue;
+        if ((IsWindowVisible(p.window) != FALSE) != p.wasVisible)
+            continue;
+        if (!IsWindowEnabled(p.window))
+            continue;
+        if (GetLastActivePopup(p.window) != p.window)
+            continue;
+        if (const HWND enabledPopup = GetWindow(p.window, GW_ENABLEDPOPUP); enabledPopup != nullptr && enabledPopup != p.window)
+            continue;
+        if (!p.wasIconic && IsIconic(p.window))
+            continue;
+        if (IsHungAppWindow(p.window))
+            continue;
+        const LONG_PTR style = GetWindowLongPtrW(p.window, GWL_STYLE);
+        const bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
+        UINT scState = UINT(-1);
+        if ((style & WS_SYSMENU) != 0 && hasCaption)
+            if (HMENU sysMenu = GetSystemMenu(p.window, FALSE))
+                scState = GetMenuState(sysMenu, SC_CLOSE, MF_BYCOMMAND);
+        if (DecideCloseWindow(style, hasCaption, false, scState) == CloseAction::SkipDisabled)
+            continue;
+        Log(L"tasks: SC_CLOSE had no effect on %p; falling back to WM_CLOSE", p.window);
+        PostMessageW(p.window, WM_CLOSE, 0, 0);
+    }
+    if (!pendingCloses.empty()) {
+        ULONGLONG minDelay = 250;
+        for (const PendingClose& p : pendingCloses)
+            minDelay = std::min(minDelay, p.deadlineMs > now ? (p.deadlineMs - now) : 1);
+        if (SetTimer(ui, kCloseFallbackTimerId, static_cast<UINT>(std::clamp<ULONGLONG>(minDelay, 1, 250)), nullptr))
+            closeTimerArmed = true;
+    }
+}
+
 void TaskModel::Impl::Raise(HWND h)
 {
     Impl* self = g_self;
@@ -283,11 +348,34 @@ bool TaskModel::CloseWindow(HWND window)
         SetLastError(ERROR_INVALID_WINDOW_HANDLE);
         return false;
     }
-    if (!PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0)) {
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    const bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
+    const bool hung = IsHungAppWindow(window) != FALSE;
+    UINT scCloseState = UINT(-1);
+    if ((style & WS_SYSMENU) != 0 && hasCaption && !hung) {
+        if (HMENU sysMenu = GetSystemMenu(window, FALSE))
+            scCloseState = GetMenuState(sysMenu, SC_CLOSE, MF_BYCOMMAND);
+    }
+    const CloseWindowDecision decision = DecideCloseWindow(style, hasCaption, hung, scCloseState);
+    if (decision == CloseAction::SkipDisabled)
+        return false;
+    auto postClose = [&](UINT msg, WPARAM wp) {
+        if (PostMessageW(window, msg, wp, 0))
+            return true;
         const DWORD error = GetLastError();
         Log(L"tasks: window close request failed for %p (%lu)", window, error);
         return false;
-    }
+    };
+    if (decision == CloseAction::SendWmClose)
+        return postClose(WM_CLOSE, 0);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    const bool wasVisible = IsWindowVisible(window) != FALSE;
+    const bool wasIconic = IsIconic(window) != FALSE;
+    if (!postClose(WM_SYSCOMMAND, SC_CLOSE))
+        return false;
+    if (Impl::g_self && Impl::g_self->ui && GetWindowThreadProcessId(Impl::g_self->ui, nullptr) == GetCurrentThreadId())
+        Impl::g_self->EnqueuePendingClose(window, pid, wasVisible, wasIconic);
     return true;
 }
 

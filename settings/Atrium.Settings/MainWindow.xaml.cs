@@ -207,6 +207,7 @@ public sealed partial class MainWindow : Window, IDisposable
     private void BindPages()
     {
         MainSystem.Bind(() => CurrentSettings, () => _loading, Changed);
+        SideStart.Bind(() => CurrentSettings, () => _loading, Changed);
         SideStage.Bind(() => CurrentSettings, () => _loading, (refreshPreview, syncWidgets) =>
         {
             if (syncWidgets)
@@ -372,13 +373,7 @@ public sealed partial class MainWindow : Window, IDisposable
         UpdateClockOptions();
         TraySwitch.IsOn = CurrentSettings.ShowTray;
         TrayHostSwitch.IsOn = CurrentSettings.TrayHost;
-        StartTraySwitch.IsOn = CurrentSettings.StartTray;
-        StartStatusSwitch.IsOn = CurrentSettings.StartStatus;
-        StartCenteredSwitch.IsOn = CurrentSettings.StartCentered;
-        StartWithBarSwitch.IsOn = CurrentSettings.StartWithBar;
-        (CurrentSettings.StartSize switch { "small" => StartSmall, "large" => StartLarge, "xlarge" => StartXLarge, _ => StartMedium }).IsChecked = true;
-        (CurrentSettings.StartIcon switch
-        { "small" => StartIconSmall, "large" => StartIconLarge, "xlarge" => StartIconXLarge, _ => StartIconMedium }).IsChecked = true;
+        SideStart.Load(CurrentSettings);
         StatusSwitch.IsOn = CurrentSettings.ShowStatus;
         NotificationsSwitch.IsOn = CurrentSettings.ShowNotifications;
         DesktopSwitch.IsOn = CurrentSettings.ShowDesktop;
@@ -392,6 +387,10 @@ public sealed partial class MainWindow : Window, IDisposable
         UpdateRiseNearDependent();
         RunningSwitch.IsOn = CurrentSettings.ShowRunning;
         ClickWindowPickerSwitch.IsOn = CurrentSettings.ClickWindowPicker;
+        GenieSwitch.IsOn = CurrentSettings.GenieMinimize;
+        GenieSpeedRow.Visibility = CurrentSettings.GenieMinimize ? Visibility.Visible : Visibility.Collapsed;
+        (CurrentSettings.GenieSpeed switch
+        { "fastest" => GenieSpeedFastest, "fast" => GenieSpeedFast, "slow" => GenieSpeedSlow, _ => GenieSpeedNormal }).IsChecked = true;
         HideBodySwitch.IsOn = CurrentSettings.NotifyHideBody;
         NotifyFullscreenSwitch.IsOn = CurrentSettings.NotifyFullscreen;
         ImeStatusSwitch.IsOn = CurrentSettings.ImeStatus;
@@ -496,13 +495,9 @@ public sealed partial class MainWindow : Window, IDisposable
     {
         s.ShowTray = TraySwitch.IsOn;
         s.TrayHost = TrayHostSwitch.IsOn;
-        s.StartTray = StartTraySwitch.IsOn;
-        s.StartStatus = StartStatusSwitch.IsOn;
         s.ShowStatus = StatusSwitch.IsOn;
         s.ShowNotifications = NotificationsSwitch.IsOn;
         s.ShowDesktop = DesktopSwitch.IsOn;
-        s.StartCentered = StartCenteredSwitch.IsOn;
-        s.StartWithBar = StartWithBarSwitch.IsOn;
         s.AttentionLight = AttentionLightSwitch.IsOn;
         s.AttentionBounce = AttentionBounceSwitch.IsOn;
         s.BarBadges = BarBadgesSwitch.IsOn;
@@ -564,12 +559,16 @@ public sealed partial class MainWindow : Window, IDisposable
     private void OnMagnifyNearToggled(object s, RoutedEventArgs e) => Set(x => x.MagnifyNear = MagnifyNearSwitch.IsOn);
     private void OnRunningToggled(object s, RoutedEventArgs e) => Set(x => x.ShowRunning = RunningSwitch.IsOn);
     private void OnClickWindowPickerToggled(object s, RoutedEventArgs e) => Set(x => x.ClickWindowPicker = ClickWindowPickerSwitch.IsOn);
+    private void OnGenieToggled(object s, RoutedEventArgs e) => Set(x =>
+    {
+        x.GenieMinimize = GenieSwitch.IsOn;
+        GenieSpeedRow.Visibility = GenieSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+    });
+    private void OnGenieSpeedChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.GenieSpeed = t); }
     private void OnImeBubbleToggled(object s, RoutedEventArgs e) => Set(x => x.ImeBubble = ImeBubbleSwitch.IsOn);
     private void OnBarDodgeToggled(object s, RoutedEventArgs e) => Set(x => x.BarDodge = BarDodgeSwitch.IsOn);
     private void OnBarReserveToggled(object s, RoutedEventArgs e) => Set(x => x.BarReserve = BarReserveSwitch.IsOn);
     private void OnBarFullscreenHideToggled(object s, RoutedEventArgs e) => Set(x => x.BarFullscreenHide = BarFullscreenHideSwitch.IsOn);
-    private void OnStartSizeChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.StartSize = t); }
-    private void OnStartIconSizeChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.StartIcon = t); }
     private void OnStatusStyleChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.StatusStyle = t); }
     private void OnBarEdgeChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.BarEdge = t); }
     private void OnTextColorChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.TextColor = t); }

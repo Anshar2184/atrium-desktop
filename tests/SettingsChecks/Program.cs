@@ -53,6 +53,13 @@ parsed = BarSettings.FromJson(JsonNode.Parse("""{"hoverRise":true}""")!.AsObject
 Require(parsed.HoverRise && parsed.Magnify == settings.Magnify, "Hover rise must toggle without changing icon magnification.");
 Require(BarSettings.FromJson([], new()).StartStatus && BarSettings.FromJson([], new()).StartTray,
     "Old files must keep the start menu's status and tray buttons.");
+Require(new BarSettings().ShowStart && !new BarSettings().StartHideLabels && !new BarSettings().LaunchpadHideLabels,
+    "Start button is on by default and label hiding is off by default.");
+parsed = BarSettings.FromJson(
+    JsonNode.Parse("""{"showStart":false,"startHideLabels":true,"launchpadHideLabels":true}""")!.AsObject(), new());
+Require(!parsed.ShowStart && parsed.StartHideLabels && parsed.LaunchpadHideLabels &&
+        BarSettings.FromJson(parsed.ToJson(), new()).SameAs(parsed) && !new BarSettings().SameAs(parsed),
+    "Start visibility and label hiding options must survive a round trip and mark the settings dirty.");
 parsed = BarSettings.FromJson(JsonNode.Parse("""{"startStatus":false}""")!.AsObject(), new());
 Require(!parsed.StartStatus && parsed.StartTray && BarSettings.FromJson(parsed.ToJson(), new()).SameAs(parsed),
     "The start menu's status buttons must turn off on their own and survive a round trip.");
@@ -269,7 +276,8 @@ Require(new PinnedApp("Explorer", "", "", "Microsoft.Windows.Explorer").AllowsMu
         "Folder stack files must deduplicate paths case-insensitively.");
     var extrasDefault = new BarSettings();
     Require(extrasDefault.ShowLaunchpad && extrasDefault.LaunchpadMaterial == "bar" &&
-            extrasDefault.LaunchpadLayout == "window" && extrasDefault.ShowNowPlaying && extrasDefault.NowPlayingShowPaused &&
+            extrasDefault.LaunchpadLayout == "window" && !extrasDefault.LaunchpadHideLabels &&
+            extrasDefault.ShowNowPlaying && extrasDefault.NowPlayingShowPaused &&
             extrasDefault.NowPlayingMotion == "normal" && extrasDefault.NowPlayingRhythm == "live" && extrasDefault.NowPlayingAppMode == "all" &&
             extrasDefault.NowPlayingApps.Count == 0 &&
             !extrasDefault.ShowFolderStacks && extrasDefault.FolderStackLayout == "fan" &&
@@ -280,6 +288,7 @@ Require(new PinnedApp("Explorer", "", "", "Microsoft.Windows.Explorer").AllowsMu
         ShowLaunchpad = false,
         LaunchpadMaterial = "tint",
         LaunchpadLayout = "fullscreen",
+        LaunchpadHideLabels = true,
         ShowNowPlaying = false,
         NowPlayingShowPaused = false,
         NowPlayingMotion = "vivid",
@@ -297,6 +306,7 @@ Require(new PinnedApp("Explorer", "", "", "Microsoft.Windows.Explorer").AllowsMu
     foreach (var edit in new Action<BarSettings>[]
     {
         s => s.ShowLaunchpad = false, s => s.LaunchpadMaterial = "tint", s => s.LaunchpadLayout = "fullscreen",
+        s => s.LaunchpadHideLabels = true,
         s => s.ShowNowPlaying = false, s => s.NowPlayingShowPaused = false,
         s => s.NowPlayingMotion = "subtle", s => s.NowPlayingRhythm = "loop", s => s.NowPlayingAppMode = "allow",
         s => s.NowPlayingApps = ["a.exe"],

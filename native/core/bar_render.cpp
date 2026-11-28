@@ -392,10 +392,13 @@ struct BarRender {
             stop = Bar::SessionEnd::Retry;
             return false;
         }
-        const bool copiedBackup = !freeze && panelHost.KeepFrame(frame, panelHost.HasScreenPanelOnCaptureMonitor(snap.panels));
+        ID3D11Texture2D* panelSource = hidden.get();
+        if (!panelSource && panelHost.HasAnyVisibleScreenPanel(snap.panels) && !panelHost.BackupFrame())
+            panelSource = freeze ? frozen.get() : capture.Again();
+        const bool copiedBackup = !freeze && panelHost.KeepFrame(frame ? frame : panelSource, panelHost.HasScreenPanelOnCaptureMonitor(snap.panels));
         const double p0 = ElapsedMs(t0);
         const PanelGlassHost::RenderResult pr =
-            panelHost.Render(snap.panels, snap.settings, snap.monitor, snap.scale, hidden.get(), tick, capture.KeepsOwnWindowsOut());
+            panelHost.Render(snap.panels, snap.settings, snap.monitor, snap.scale, panelSource, tick, capture.KeepsOwnWindowsOut());
         panelsMoving = pr.moving;
         if (!snap.panels.empty())
             stats.panelsMs.push_back(ElapsedMs(t0) - p0);
@@ -575,6 +578,34 @@ struct BarRender {
                (remote && RemoteBackdropMode(snap.settings) != remoteBackdropMode);
     }
 
+    bool RenderPanelsAndCheckLost(const Gpu& gpu, BackdropSource& capture, PanelGlassHost& panelHost, ID3D11Texture2D* frame,
+                                  winrt::com_ptr<ID3D11Texture2D>& source, bool needPrimaryScreen, bool hadBackdrop, LARGE_INTEGER t0, Bar::SessionEnd& stop)
+    {
+        ID3D11Texture2D* panelSource = source.get();
+        if (!panelSource && panelHost.HasAnyVisibleScreenPanel(snap.panels) && !panelHost.BackupFrame())
+            panelSource = freeze ? frozen.get() : capture.Again();
+        const bool copiedBackup = !freeze && panelHost.KeepFrame(frame ? frame : panelSource, panelHost.HasScreenPanelOnCaptureMonitor(snap.panels));
+        const double p0 = ElapsedMs(t0);
+        const PanelGlassHost::RenderResult pr =
+            panelHost.Render(snap.panels, snap.settings, snap.monitor, snap.scale, panelSource, tick, capture.KeepsOwnWindowsOut());
+        panelsMoving = pr.moving;
+        if (!snap.panels.empty())
+            stats.panelsMs.push_back(ElapsedMs(t0) - p0);
+        source = nullptr;
+        if (frame != nullptr || hadBackdrop || copiedBackup || pr.gpuSubmitted) {
+            gpu.context->Flush(); // the panels' copies and comparisons start now, in one submission
+            ++stats.flushes;
+        }
+        if (needPrimaryScreen)
+            capture.Release(); // after the Flush (see above)
+        if (pr.status == PanelGlassHost::StepResult::Ok)
+            return true;
+        if (pr.status == PanelGlassHost::StepResult::Retry)
+            Log(L"render: device lost (popup glass)");
+        stop = ToSessionEnd(pr.status);
+        return false;
+    }
+
     bool StepFrame(const Gpu& gpu, BackdropSource& capture, GlassRenderer& renderer, BarPainter& painter, PanelGlassHost& panelHost,
                    GenieRenderer& genieRenderer, const HANDLE* handles, bool& pendingSnap, Bar::SessionEnd& stop)
     {
@@ -638,26 +669,8 @@ struct BarRender {
             backdropAt = snap.window;
             missedFrame = false;
         }
-        const bool copiedBackup = !freeze && panelHost.KeepFrame(frame, panelHost.HasScreenPanelOnCaptureMonitor(snap.panels));
-        const double p0 = ElapsedMs(t0);
-        const PanelGlassHost::RenderResult pr =
-            panelHost.Render(snap.panels, snap.settings, snap.monitor, snap.scale, source.get(), tick, capture.KeepsOwnWindowsOut());
-        panelsMoving = pr.moving;
-        if (!snap.panels.empty())
-            stats.panelsMs.push_back(ElapsedMs(t0) - p0);
-        source = nullptr;
-        if (frame != nullptr || hadBackdrop || copiedBackup || pr.gpuSubmitted) {
-            gpu.context->Flush(); // the panels' copies and comparisons start now, in one submission
-            ++stats.flushes;
-        }
-        if (needPrimaryScreen)
-            capture.Release(); // after the Flush (see above)
-        if (pr.status != PanelGlassHost::StepResult::Ok) {
-            if (pr.status == PanelGlassHost::StepResult::Retry)
-                Log(L"render: device lost (popup glass)");
-            stop = ToSessionEnd(pr.status);
+        if (!RenderPanelsAndCheckLost(gpu, capture, panelHost, frame, source, needPrimaryScreen, hadBackdrop, t0, stop))
             return false;
-        }
         CopyLatestGenieScene();
         const double frameNowMs = ClockMs();
         if (CheckBlackBackdrop(renderer) || !DrawBarFrame(renderer, painter, panelHost, genieRenderer, frameNowMs, forceGlass, hadBackdrop, t0)) {

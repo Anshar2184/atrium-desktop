@@ -10,9 +10,7 @@ namespace Atrium.Settings;
 // Administrator privileges card in Settings -> System, core connection/lifecycle, and external settings sync.
 public sealed partial class MainWindow
 {
-    private TextBlock? _adminStatus, _adminNote;
-    private Button? _adminButton;
-    private bool _adminBuilt, _coreExitDenied, _systemClosedHooked;
+    private bool _adminHooked, _coreExitDenied, _systemClosedHooked;
     private CoreClient.NativeProcessWaitHandle? _coreProcessHandle;
     private RegisteredWaitHandle? _coreExitWait;
     private CancellationTokenSource? _lifecycleCts;
@@ -33,52 +31,10 @@ public sealed partial class MainWindow
     private void EnsureAdminCard()
     {
         HookSystemClosed();
-        if (!_adminBuilt)
+        if (!_adminHooked)
         {
-            _adminBuilt = true;
-            var header = new TextBlock
-            {
-                Text = Loc.T("Administrator privileges"),
-                Style = (Style)Application.Current.Resources["SectionStyle"],
-            };
-            var title = new TextBlock
-            {
-                Text = Loc.T("Run as administrator"),
-                Style = (Style)Application.Current.Resources["RowTitleStyle"],
-            };
-            _adminNote = new TextBlock
-            {
-                Text = Loc.T("Manage elevated apps in Stage Manager, previews and tray. Prompts UAC; Explorer cannot drag onto an elevated taskbar."),
-                Style = (Style)Application.Current.Resources["RowNoteStyle"],
-                TextWrapping = TextWrapping.Wrap,
-            };
-            _adminStatus = new TextBlock
-            {
-                Style = (Style)Application.Current.Resources["RowNoteStyle"],
-                Margin = new Thickness(0, 4, 0, 0),
-            };
-            _adminButton = new Button
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                MinWidth = 140,
-            };
-            _adminButton.Click += OnAdminActionClick;
-
-            var left = new StackPanel { Spacing = 4, Children = { title, _adminNote, _adminStatus } };
-            var grid = new Grid { ColumnSpacing = 16 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(left, 0);
-            Grid.SetColumn(_adminButton, 1);
-            grid.Children.Add(left);
-            grid.Children.Add(_adminButton);
-
-            var card = new Border
-            {
-                Style = (Style)Application.Current.Resources["TileStyle"],
-                Child = grid,
-            };
-            MainSystem.Sections.Children.Add(new StackPanel { Children = { header, card } });
+            _adminHooked = true;
+            MainSystem.AdminActionClicked += OnAdminActionClick;
         }
         RefreshAdminCard();
     }
@@ -99,13 +55,8 @@ public sealed partial class MainWindow
 
     private void RefreshAdminCard()
     {
-        if (_adminStatus == null || _adminNote == null || _adminButton == null) return;
         var model = CoreClient.GetAdminCardState(_client.Connected, CurrentPrivilegeInfo(), CoreClient.CoreExe() != null, _coreChanging);
-        _adminStatus.Text = model.Status;
-        _adminNote.Text = model.Note;
-        _adminButton.Visibility = model.ButtonVisible ? Visibility.Visible : Visibility.Collapsed;
-        _adminButton.Content = model.ButtonText ?? string.Empty;
-        _adminButton.IsEnabled = model.ButtonEnabled;
+        MainSystem.UpdateAdminCard(model);
     }
 
     private async Task<bool> WaitForCoreExitAsync(string exe, bool sentPipeQuit, int oldPid)

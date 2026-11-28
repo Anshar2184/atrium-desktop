@@ -38,13 +38,24 @@ enum class WifiListStatus { Ok, NoAdapter, AccessDenied, Error };
 
 struct WifiListResult {
     WifiListStatus status = WifiListStatus::Ok;
+    bool listAccessDenied = false;
     std::vector<WifiNetwork> networks;
+};
+
+struct WifiListSummary {
+    WifiListStatus status = WifiListStatus::Ok;
+    bool listAccessDenied = false;
 };
 
 WifiState QueryWifi();
 std::vector<WifiConnection> QueryConnectedWifi();
+bool QueryWifiRadioState(bool& present, bool& on);
+bool SetWifiRadioState(bool on);
+std::wstring ResolveWifiSsid(std::wstring ssid, bool hasProfile, const wchar_t* profileName);
 std::vector<WifiNetwork> MergeWifiNetworks(std::vector<WifiNetwork> networks);
 WifiListStatus ClassifyWifiListStatus(int interfaceCount, bool anySuccess, bool anyAccessDenied, DWORD enumError = ERROR_SUCCESS);
+WifiListSummary ClassifyWifiListRead(int interfaceCount, bool anyConnOk, bool anyListOk, bool anyAccessDenied, bool anyListDenied,
+                                     DWORD enumError = ERROR_SUCCESS);
 // Networks in range across all adapters, strongest first, one entry per SSID.
 WifiListResult ListWifi(bool rescan, HANDLE stopEvent = nullptr);
 bool ConnectWifi(const WifiNetwork& network);

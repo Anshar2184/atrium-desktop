@@ -68,10 +68,12 @@ void ReadBarSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"hoverRise", s.hoverRise);
     flag(L"riseNear", s.riseNear);
     flag(L"magnifyNear", s.magnifyNear);
+    flag(L"showStart", s.showStart);
     flag(L"startTray", s.startTray);
     flag(L"startStatus", s.startStatus);
     flag(L"startCentered", s.startCentered);
     flag(L"startWithBar", s.startWithBar);
+    flag(L"startHideLabels", s.startHideLabels);
     if (o.HasKey(L"startSize") && o.GetNamedValue(L"startSize").ValueType() == json::JsonValueType::String)
         s.startSize = std::wstring(o.GetNamedString(L"startSize"));
     if (o.HasKey(L"startIcon") && o.GetNamedValue(L"startIcon").ValueType() == json::JsonValueType::String)
@@ -127,6 +129,8 @@ void ReadModuleSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"stageScrollWrap", s.stageScrollWrap);
     flag(L"hideTaskbar", s.hideTaskbar);
     flag(L"genieMinimize", s.genieMinimize);
+    if (o.HasKey(L"genieSpeed") && o.GetNamedValue(L"genieSpeed").ValueType() == json::JsonValueType::String)
+        s.genieSpeed = std::wstring(o.GetNamedString(L"genieSpeed"));
     flag(L"windowPeek", s.windowPeek);
     flag(L"barDodge", s.barDodge);
     flag(L"barReserve", s.barReserve);
@@ -175,6 +179,7 @@ void ReadExtrasSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"showLaunchpad", s.showLaunchpad);
     str(L"launchpadMaterial", s.launchpadMaterial);
     str(L"launchpadLayout", s.launchpadLayout);
+    flag(L"launchpadHideLabels", s.launchpadHideLabels);
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
@@ -303,10 +308,12 @@ void WriteBarJson(const json::JsonObject& o, const Settings& s)
     flag(L"hoverRise", s.hoverRise);
     flag(L"riseNear", s.riseNear);
     flag(L"magnifyNear", s.magnifyNear);
+    flag(L"showStart", s.showStart);
     flag(L"startTray", s.startTray);
     flag(L"startStatus", s.startStatus);
     flag(L"startCentered", s.startCentered);
     flag(L"startWithBar", s.startWithBar);
+    flag(L"startHideLabels", s.startHideLabels);
     if (!s.startSize.empty())
         str(L"startSize", s.startSize);
     if (!s.startIcon.empty())
@@ -328,6 +335,7 @@ void WriteExtrasJson(const json::JsonObject& o, const Settings& s)
     flag(L"showLaunchpad", s.showLaunchpad);
     str(L"launchpadMaterial", s.launchpadMaterial);
     str(L"launchpadLayout", s.launchpadLayout);
+    flag(L"launchpadHideLabels", s.launchpadHideLabels);
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
@@ -395,6 +403,7 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     WriteStringArrayJson(o, L"stageExcluded", s.stageExcluded);
     flag(L"hideTaskbar", s.hideTaskbar);
     flag(L"genieMinimize", s.genieMinimize);
+    str(L"genieSpeed", s.genieSpeed);
     flag(L"windowPeek", s.windowPeek);
     flag(L"barDodge", s.barDodge);
     flag(L"barReserve", s.barReserve);
@@ -482,6 +491,8 @@ void Settings::Clamp()
         widgetBackdrop = L"desktop";
     if (widgetMaterial != L"dusk" && widgetMaterial != L"color")
         widgetMaterial = L"glass";
+    if (genieSpeed != L"fastest" && genieSpeed != L"fast" && genieSpeed != L"slow")
+        genieSpeed = L"normal";
     if (nowPlayingMotion != L"off" && nowPlayingMotion != L"subtle" && nowPlayingMotion != L"vivid")
         nowPlayingMotion = L"normal";
     if (launchpadMaterial != L"tint")

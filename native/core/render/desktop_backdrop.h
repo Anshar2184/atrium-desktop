@@ -30,6 +30,18 @@ namespace atrium {
 
 class AsyncWorkSlot;
 
+// Backoff delay (ms) for repeated Progman WGC capture failures: 2 s -> 10 s -> 60 s -> 300 s cap.
+inline double ComputeDesktopBackdropRetryDelayMs(int consecutiveFailures)
+{
+    if (consecutiveFailures <= 1)
+        return 2000.0;
+    if (consecutiveFailures == 2)
+        return 10000.0;
+    if (consecutiveFailures == 3)
+        return 60000.0;
+    return 300000.0;
+}
+
 class DesktopBackdrop {
 public:
     // `frameEvent` is set when the desktop capture has a new frame.
@@ -112,6 +124,12 @@ private:
     double targetCheckMs_ = 0;
     HWND failedWorker_ = nullptr;
     double failedWorkerUntilMs_ = 0;
+    int consecutiveProgmanFailures_ = 0;
+    struct LoggedCaptureFailure {
+        HWND desktop = nullptr;
+        HRESULT error = S_OK;
+    };
+    LoggedCaptureFailure lastLoggedFail_{};
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice device_{nullptr};
     winrt::Windows::Graphics::Capture::GraphicsCaptureItem item_{nullptr};
     winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool pool_{nullptr};

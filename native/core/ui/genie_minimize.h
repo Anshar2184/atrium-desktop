@@ -136,6 +136,7 @@ public:
 
     void SetHardwareHost(GenieHost* host);
     void SetEnabled(bool on);
+    void SetTiming(double flightMs, double dissolveMs);
     void Minimizing(HWND window); // EVENT_SYSTEM_MINIMIZESTART
     // The bar's click (TaskModel::SetWindowSteps): `minimize` runs once a fresh picture of the window is at
     // hand; `restore` runs when the window has poured back out of its icon. False: not for the genie.
@@ -165,6 +166,8 @@ private:
         std::function<void()> restore; // set: out of the icon, then this
         bool restoreDue = false;
         bool restoreTransitions = false;
+        double flightMs = kGenieFlightMs;
+        double dissolveMs = kGenieDissolveMs;
     };
     struct HardwareFlight {
         uint64_t id = 0;
@@ -176,6 +179,8 @@ private:
         bool restoreTransitions = false;
         bool holdPrimed = false;
         double phaseStartMs = 0.0;
+        double flightMs = kGenieFlightMs;
+        double dissolveMs = kGenieDissolveMs;
     };
 
     static LRESULT CALLBACK OverlayProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -230,6 +235,8 @@ private:
     HWND pending_ = nullptr; // the bar's minimize, waiting for its picture
     std::function<void()> pendingMinimize_;
     GenieTransitionLeases transitionLeases_;
+    double flightMs_ = kGenieFlightMs;
+    double dissolveMs_ = kGenieDissolveMs;
     double eventMs_ = 0; // when the last minimize came, for the log
 };
 

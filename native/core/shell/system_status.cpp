@@ -220,6 +220,23 @@ void QueryNetwork(SystemStatus& s)
     } else if (err != NO_ERROR) {
         Log(L"status: GetIfTable2 failed (%lu)", err);
     }
+    const auto wifi = QueryConnectedWifi();
+    const auto metrics = DefaultRouteMetrics();
+    for (const WifiConnection& w : wifi) {
+        bool matched = false;
+        for (size_t i = 0; i < s.links.size(); ++i) {
+            if (s.links[i].kind == NetworkLink::Kind::Wifi && IsEqualGUID(guids[i], w.interfaceGuid)) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            NET_LUID luid{};
+            ConvertInterfaceGuidToLuid(&w.interfaceGuid, &luid);
+            s.links.push_back({NetworkLink::Kind::Wifi, luid.Value, L"Wi-Fi", w.ssid, false, false, w.signal});
+            guids.push_back(w.interfaceGuid);
+        }
+    }
     bool online = false, connected = false;
     std::wstring globalNet;
     std::vector<NlmAdapter> nlm;
@@ -228,8 +245,6 @@ void QueryNetwork(SystemStatus& s)
         DeriveNetworkStatus(s, online, connected, globalNet, QueryWifi());
         return;
     }
-    const auto wifi = QueryConnectedWifi();
-    const auto metrics = DefaultRouteMetrics();
     std::vector<LinkRouteInfo> routes;
     for (size_t i = 0; i < s.links.size(); ++i) {
         NetworkLink& l = s.links[i];
@@ -266,8 +281,8 @@ void DeriveNetworkStatus(SystemStatus& s, bool globalOnline, bool globalConnecte
 {
     if (s.links.empty()) {
         s.online = globalOnline;
-        s.connected = globalConnected;
-        s.wifi = fallbackWifi.connected && s.connected;
+        s.connected = globalConnected || fallbackWifi.connected;
+        s.wifi = fallbackWifi.connected;
         s.signal = s.wifi ? fallbackWifi.signal : 0;
         s.network = s.wifi && !fallbackWifi.ssid.empty() && (globalNetwork.empty() || !s.online) ? fallbackWifi.ssid : globalNetwork;
         return;

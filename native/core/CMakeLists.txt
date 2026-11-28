@@ -83,6 +83,7 @@ add_library(atrium_core_lib STATIC
     shell/quick_links.cpp
     shell/quick_toggles.cpp
     shell/games.cpp
+    shell/launchpad_categories.cpp
     shell/launchpad_order.cpp
     shell/displays.cpp
     shell/desktop_agent_client.cpp
@@ -128,6 +129,7 @@ add_library(atrium_core_lib STATIC
     ui/ime_bubble.cpp
     ui/ime_bubble_model.cpp
     ui/launchpad.cpp
+    ui/launchpad_categories_ui.cpp
     ui/launchpad_input.cpp
     ui/launchpad_drag.cpp
     ui/now_playing_card.cpp

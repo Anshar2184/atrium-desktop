@@ -116,12 +116,14 @@ private:
         winrt::com_ptr<ID3D11Texture2D> texture;
         RECT bounds{};
         RECT copyBounds{};
+        double emptySinceMs = 0.0;
         bool fresh = false;
         bool partialCopy = false;
     };
 
     StepResult SyncPanelCaptures(const std::vector<GlassPanel>& panels, bool barKeepsOwnWindowsOut, const std::wstring& widgetBackdrop);
     StepResult AcquirePanelCaptures(const std::vector<GlassPanel>& panels);
+    StepResult SeedStaticSecondaryCapture(HMONITOR monitor, PanelCapture& extra, bool hasVisiblePanel);
     void FlushIdleBursts(double now);
     StepResult RenderSinglePanel(const GlassPanel& p, const Settings& settings, RECT monitorRect, float barScale, ID3D11Texture2D* source, uint64_t tick,
                                  double now, bool& moving, bool& gpuSubmitted);

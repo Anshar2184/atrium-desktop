@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private Border? _npStage, _stStage, _lpStage;
     private Canvas? _npCanvas, _stCanvas, _lpCanvas;
     private ModuleScene? _npScene, _stScene, _lpScene;
-    private ToggleTile? _launchpadSwitch, _npSwitch, _npPausedSwitch, _stSwitch;
+    private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _stSwitch;
     private SegmentTrack? _lpLayout, _lpMaterial, _npMotion, _npRhythm, _stLayout, _stMax;
     private StackPanel? _stList, _stFileList;
     private TextBlock? _stCount, _stFileCount;
@@ -68,11 +68,12 @@ public sealed partial class MainWindow
         _npMain.Children.Add(BuildPlayers());
         _launchpadSwitch = Toggle("Show on the taskbar", "Show Launchpad on the taskbar",
             "An entry next to the start logo opens every app, page by page, in one large window of glass, as on macOS.", (s, on) => s.ShowLaunchpad = on);
+        _lpHideLabelsSwitch = Toggle("Hide app names", "Hide app names in Launchpad", "", (s, on) => s.LaunchpadHideLabels = on);
         _lpMaterial = Segments("launchpadmaterial", [("Follow the taskbar", "bar"), ("Original color", "tint")],
             tag => CurrentSettings.LaunchpadMaterial = tag);
         _lpLayout = Segments("launchpadlayout", [("Windowed", "window"), ("Full-screen", "fullscreen")],
             tag => CurrentSettings.LaunchpadLayout = tag);
-        _lpSide = Side("Launchpad", _launchpadSwitch, Row("Display mode", _lpLayout), Row("Material", _lpMaterial));
+        _lpSide = Side("Launchpad", _launchpadSwitch, _lpHideLabelsSwitch, Row("Display mode", _lpLayout), Row("Material", _lpMaterial));
         InspectorStack.Children.Add(_npSide);
         InspectorStack.Children.Add(_stSide);
         InspectorStack.Children.Add(_lpSide);
@@ -263,6 +264,7 @@ public sealed partial class MainWindow
         _loading = true;
         var s = CurrentSettings;
         _launchpadSwitch?.IsOn = s.ShowLaunchpad;
+        _lpHideLabelsSwitch?.IsOn = s.LaunchpadHideLabels;
         Check(_lpLayout, s.LaunchpadLayout == "fullscreen" ? "fullscreen" : "window");
         Check(_lpMaterial, s.LaunchpadMaterial == "tint" ? "tint" : "bar");
         _npSwitch?.IsOn = s.ShowNowPlaying;

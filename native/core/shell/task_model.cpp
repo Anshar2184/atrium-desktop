@@ -89,6 +89,8 @@ TaskModel::Impl::~Impl()
         KillTimer(ui, kTimerId);
     if (restoreTimerArmed)
         KillTimer(ui, kRestoreTimerId);
+    if (closeTimerArmed)
+        KillTimer(ui, kCloseFallbackTimerId);
     fallback.reset();
     iconWorker.reset();
     if (comOwned)
@@ -165,6 +167,10 @@ bool TaskModel::Impl::HandleMessage(UINT msg, WPARAM wp, LPARAM lp)
     }
     if (msg == WM_TIMER && wp == kRestoreTimerId) {
         ProcessPendingRestores();
+        return true;
+    }
+    if (msg == WM_TIMER && wp == kCloseFallbackTimerId) {
+        ProcessPendingCloses();
         return true;
     }
     if (shellHookMsg && msg == shellHookMsg) {

@@ -35,6 +35,20 @@ struct TaskItem {
 
 bool AllowsMultipleWindows(const PinnedApp& app);
 
+enum class CloseAction { SkipDisabled, SendWmClose, PostSysCommandClose };
+using CloseWindowDecision = CloseAction;
+
+// Chooses how CloseWindow() requests closure: windows without WS_SYSMENU drop
+// SC_CLOSE in DefWindowProc and require WM_CLOSE directly.
+inline CloseWindowDecision DecideCloseWindow(LONG_PTR style, bool hasCaption, bool hung, UINT scCloseMenuState)
+{
+    if ((style & WS_SYSMENU) == 0)
+        return CloseAction::SendWmClose;
+    if (!hung && hasCaption && scCloseMenuState != UINT(-1) && (scCloseMenuState & (MF_DISABLED | MF_GRAYED)) != 0)
+        return CloseAction::SkipDisabled;
+    return CloseAction::PostSysCommandClose;
+}
+
 class TaskModel {
 public:
     // Calls `onChanged` on the UI thread (coalesced, at most every ~30 ms)

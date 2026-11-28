@@ -144,6 +144,10 @@ add_executable(launchpad_model_tests launchpad_model.cpp)
 target_link_libraries(launchpad_model_tests PRIVATE atrium_core_lib)
 add_test(NAME launchpad_model COMMAND launchpad_model_tests)
 
+add_executable(launchpad_categories_tests launchpad_categories.cpp)
+target_link_libraries(launchpad_categories_tests PRIVATE atrium_core_lib)
+add_test(NAME launchpad_categories COMMAND launchpad_categories_tests)
+
 add_executable(media_model_tests media_model.cpp)
 target_link_libraries(media_model_tests PRIVATE atrium_core_lib)
 add_test(NAME media_model COMMAND media_model_tests)

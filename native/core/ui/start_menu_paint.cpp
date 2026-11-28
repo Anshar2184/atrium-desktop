@@ -263,11 +263,13 @@ void StartMenu::PaintTileFace(Canvas& c, const Theme& t, const Tile& tile, D2D1_
     }
     // A carried app over it: it opens up to take it (a folder of the two).
     float into = Hover(c, id + L"#into", target);
+    const bool hideLabel = hideLabels_ && !(naming_ && id == namingHit_);
     const float icon = IconSize(), ch = r.bottom - r.top;
     // The icon and the name under it, as one block, centred in the cell. The
     // name grows with the icon, so the block keeps its proportions.
-    const float labelH = LabelH(), block = icon + 4 + labelH;
-    float cx = (r.left + r.right) / 2, iy = r.top + std::max(6.f, (ch - block) / 2);
+    const float block = icon + 4 + LabelH();
+    float cx = (r.left + r.right) / 2;
+    float iy = hideLabel ? r.top + (ch - icon) / 2 : r.top + std::max(6.f, (ch - block) / 2);
     D2D1_RECT_F ir = D2D1::RectF(cx - icon / 2, iy, cx + icon / 2, iy + icon);
     c.BeginGroup(1, pressed ? 0.94f : 1 + 0.08f * hv + 0.1f * into, cx, iy + icon, 0, -2 * hv);
     if (into > 0.01f) {
@@ -294,6 +296,13 @@ void StartMenu::PaintTileFace(Canvas& c, const Theme& t, const Tile& tile, D2D1_
     const D2D1_RECT_F lr = D2D1::RectF(r.left + 2, ir.bottom + 4, r.right - 2, r.bottom + 2);
     if (naming_ && id == namingHit_) {
         PaintTileNaming(c, t, tile, r, lr);
+        return;
+    }
+    if (hideLabel) {
+        if (hover_ == id && id != L"#carried" && (folder_ < 0 || id.starts_with(L"fapp:")) && !tile.name.empty()) {
+            tipText_ = tile.name;
+            tipRect_ = D2D1::RectF(r.left, ir.bottom + 4, r.right, r.bottom);
+        }
         return;
     }
     const bool twoLines = 2.f * (c.Caret(L"A", lr, LabelSize(), DWRITE_FONT_WEIGHT_NORMAL, 0).bottom - lr.top) <= (lr.bottom - lr.top) + 0.5f;

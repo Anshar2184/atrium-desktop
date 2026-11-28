@@ -1,4 +1,5 @@
 #include "render/music_bars.h"
+#include "shell/audio_meter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,6 +54,32 @@ void CheckMusicCadence()
     }
     Require(!ShouldThrottleMusicOnlyFrame(2.0 * (1000.0 / 144.0) - 0.5),
             "144 Hz two-tick cadence absorbs -0.5 ms compositor jitter without slipping to 48 fps");
+}
+
+void CheckAsioSilenceFallback()
+{
+    std::optional<uint64_t> zeroSince;
+    // Active WASAPI app session never triggers ASIO silence fallback.
+    Require(EvaluateAsioFallback(true, true, 0.0f, 1000, zeroSince) == 0.0f && !zeroSince.has_value(),
+            "active WASAPI session stays at real zero without starting fallback timer");
+    Require(EvaluateAsioFallback(true, true, 0.0f, 5000, zeroSince) == 0.0f && !zeroSince.has_value(),
+            "active WASAPI session never enables synthetic fallback after 1500 ms");
+
+    // Inactive WASAPI session + continuous ~0 master peak switches to 0.35f after 1500 ms.
+    Require(EvaluateAsioFallback(true, false, 0.0f, 1000, zeroSince) == 0.0f && zeroSince == 1000,
+            "playing without active session arms silence timer at t=1000");
+    Require(EvaluateAsioFallback(true, false, kAudioMeterSilenceThreshold, 2499, zeroSince) == kAudioMeterSilenceThreshold,
+            "near-zero silence before 1500 ms stays at real peak");
+    Require(EvaluateAsioFallback(true, false, 0.0f, 2500, zeroSince) == kAudioMeterAsioFallbackPeak,
+            "continuous silence >= 1500 ms enables 0.35f ASIO fallback");
+
+    // Real non-zero audio or stopping resets the silence timer.
+    Require(EvaluateAsioFallback(true, false, 0.42f, 2600, zeroSince) == 0.42f && !zeroSince.has_value(),
+            "non-zero peak returns real level and clears silence timer");
+    Require(EvaluateAsioFallback(true, false, 0.0f, 3000, zeroSince) == 0.0f && zeroSince == 3000, "silence timer restarts from scratch after real audio");
+    Require(EvaluateAsioFallback(false, false, 0.0f, 5000, zeroSince) == 0.0f && !zeroSince.has_value(), "stopped playback clears silence timer");
+    Require(EvaluateAsioFallback(true, false, std::numeric_limits<float>::quiet_NaN(), 6000, zeroSince) == 0.0f && zeroSince == 6000,
+            "NaN peak is sanitized to zero");
 }
 
 } // namespace
@@ -155,6 +182,7 @@ int main()
         Require(std::abs(pausedAfterLoud.Height(i) - MusicBars::StillHeight(i)) < 0.005f, "pausing after loud playback settles to StillHeight");
 
     CheckMusicCadence();
+    CheckAsioSilenceFallback();
 
     std::cout << (g_failures ? "music_bars: FAILED" : "music_bars: ok") << '\n';
     return g_failures ? 1 : 0;

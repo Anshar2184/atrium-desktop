@@ -582,6 +582,68 @@ void TestGenieCutoutPack()
             "cutout pack must cap at kMaxGenieCutouts");
 }
 
+void TestGenieSpeedPresets()
+{
+    const atrium::GenieTiming fastest = atrium::GenieTimingForSpeed(L"fastest");
+    const atrium::GenieTiming fast = atrium::GenieTimingForSpeed(L"fast");
+    const atrium::GenieTiming normal = atrium::GenieTimingForSpeed(L"normal");
+    const atrium::GenieTiming slow = atrium::GenieTimingForSpeed(L"slow");
+    Require(fastest.flightMs == 280.0 && fastest.dissolveMs == 95.0, "fastest speed timing mismatch");
+    Require(fast.flightMs == 400.0 && fast.dissolveMs == 125.0, "fast speed timing mismatch");
+    Require(normal.flightMs == 560.0 && normal.dissolveMs == 160.0, "normal speed timing mismatch");
+    Require(slow.flightMs == 760.0 && slow.dissolveMs == 200.0, "slow speed timing mismatch");
+
+    for (const wchar_t* invalid : {L"", L"turbo", L"NORMAL"}) {
+        const atrium::GenieTiming fallback = atrium::GenieTimingForSpeed(invalid);
+        Require(fallback.flightMs == atrium::kGenieFlightMs && fallback.dissolveMs == atrium::kGenieDissolveMs, "invalid genie speed must fall back to normal");
+    }
+
+    const HWND w1 = FakeHwnd(0x8001);
+    atrium::GenieFlightStateMachine sm;
+    atrium::GenieFlightConfig cfg = sm.Config();
+    cfg.flightMs = fastest.flightMs;
+    cfg.dissolveMs = fastest.dissolveMs;
+    sm.SetConfig(cfg);
+    Require(sm.Config().flightMs == 280.0 && sm.Config().dissolveMs == 95.0, "SetConfig must update state machine config");
+
+    int minCalls = 0;
+    sm.BeginMinimize(w1, 100.0, [&] { ++minCalls; }, false);
+    Require(minCalls == 1, "immediate minimize runs callback once");
+    Require(sm.Tick(100.0 + 140.0).empty() && !sm.Empty(), "custom fastest minimize stays active at midpoint");
+    Require(std::abs(sm.ActiveFrames()[0].meshT - 0.5f) < 1e-4f, "custom fastest minimize midpoint t mismatch");
+    Require(sm.Tick(100.0 + 279.0).empty() && !sm.Empty(), "custom fastest minimize stays active before flightMs");
+    Require(sm.Tick(100.0 + 280.0).empty() && sm.Empty(), "custom fastest minimize completes at flightMs");
+
+    cfg.flightMs = slow.flightMs;
+    cfg.dissolveMs = slow.dissolveMs;
+    sm.SetConfig(cfg);
+    int resCalls = 0;
+    const uint64_t restoreId = sm.BeginRestore(w1, 0.0, [&] { ++resCalls; });
+    Require(sm.Tick(560.0).empty() && resCalls == 0, "custom slow restore must not finish at default flightMs");
+    auto due = sm.Tick(760.0);
+    Require(due.size() == 1, "custom slow restore must emit callback at slow flightMs");
+    for (const auto& fn : due)
+        fn();
+    Require(resCalls == 1, "custom slow restore callback runs once");
+    sm.NotifyRestoreContentObserved(restoreId, 780.0);
+    Require(sm.Tick(780.0).empty() && !sm.Empty() && sm.ActiveFrames()[0].phase == atrium::GenieFlightPhase::Dissolving,
+            "restore enters Dissolving on content observed");
+    Require(sm.Tick(780.0 + 199.0).empty() && !sm.Empty(), "custom slow dissolve must stay active before dissolveMs");
+    Require(sm.Tick(780.0 + 200.0).empty() && sm.Empty(), "custom slow dissolve completes at dissolveMs");
+
+    // Changing config mid-flight must snapshot per-flight timing so active animations stay monotonic.
+    cfg.flightMs = slow.flightMs;
+    cfg.dissolveMs = slow.dissolveMs;
+    sm.SetConfig(cfg);
+    sm.BeginMinimize(w1, 0.0, nullptr, false);
+    cfg.flightMs = fastest.flightMs;
+    cfg.dissolveMs = fastest.dissolveMs;
+    sm.SetConfig(cfg);
+    Require(sm.Tick(380.0).empty() && !sm.Empty(), "mid-flight SetConfig must not prematurely end active slow minimize");
+    Require(std::abs(sm.ActiveFrames()[0].meshT - 0.5f) < 1e-4f, "mid-flight SetConfig must preserve initial flightMs");
+    Require(sm.Tick(760.0).empty() && sm.Empty(), "snapshotted active flight completes at its initial flightMs");
+}
+
 } // namespace
 
 int main()
@@ -596,6 +658,7 @@ int main()
     TestHardwareFlightLaunchFallback();
     TestCoverReadyNotifyInvariants();
     TestGenieCutoutPack();
+    TestGenieSpeedPresets();
     if (g_failures > 0)
         return 1;
     std::printf("genie mesh: all checks passed\n");

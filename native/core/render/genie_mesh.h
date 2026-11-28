@@ -9,6 +9,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,22 @@ inline constexpr double kGenieFlightMs = 560.0;
 inline constexpr double kGenieCoverTimeoutMs = 50.0;
 inline constexpr double kGenieRestoreMaxHoldMs = 180.0;
 inline constexpr double kGenieDissolveMs = 160.0;
+
+struct GenieTiming {
+    double flightMs = kGenieFlightMs;
+    double dissolveMs = kGenieDissolveMs;
+};
+
+inline GenieTiming GenieTimingForSpeed(std::wstring_view speed)
+{
+    if (speed == L"fastest")
+        return {280.0, 95.0};
+    if (speed == L"fast")
+        return {400.0, 125.0};
+    if (speed == L"slow")
+        return {760.0, 200.0};
+    return {560.0, 160.0};
+}
 
 // Vertex layout matching shaders/genie.hlsl VSIn (32 bytes, 16-byte aligned).
 struct GenieVertex {
@@ -307,12 +324,17 @@ class GenieFlightStateMachine {
 public:
     explicit GenieFlightStateMachine(GenieFlightConfig config = {}) : config_(config) {}
 
+    void SetConfig(GenieFlightConfig config) { config_ = config; }
+    const GenieFlightConfig& Config() const { return config_; }
+
     uint64_t BeginMinimize(HWND window, double nowMs, std::function<void()> onMinimize, bool waitForCover = true)
     {
         FlightEntry e;
         e.id = ++nextId_;
         e.window = window;
         e.isRestore = false;
+        e.flightMs = std::max(1.0, config_.flightMs);
+        e.dissolveMs = std::max(1.0, config_.dissolveMs);
         e.minimizeCb = std::move(onMinimize);
         if (waitForCover && e.minimizeCb) {
             e.phase = GenieFlightPhase::CoverWait;
@@ -337,6 +359,8 @@ public:
         e.id = ++nextId_;
         e.window = window;
         e.isRestore = true;
+        e.flightMs = std::max(1.0, config_.flightMs);
+        e.dissolveMs = std::max(1.0, config_.dissolveMs);
         e.phase = GenieFlightPhase::PouringOut;
         e.flightStartMs = nowMs;
         e.meshT = 1.0f;
@@ -442,6 +466,8 @@ private:
         bool restoreObserved = false;
         double restoreObservedAtMs = 0.0;
         double dissolveStartMs = 0.0;
+        double flightMs = kGenieFlightMs;
+        double dissolveMs = kGenieDissolveMs;
         float meshT = 0.0f;
         float opacity = 0.0f;
         std::function<void()> minimizeCb;
@@ -463,7 +489,7 @@ private:
                 due.push_back(std::exchange(e.minimizeCb, nullptr));
         }
         if (e.phase == GenieFlightPhase::Flying) {
-            const double flightMs = std::max(1.0, config_.flightMs);
+            const double flightMs = std::max(1.0, e.flightMs);
             const double elapsed = std::max(0.0, nowMs - e.flightStartMs);
             const float t = static_cast<float>(std::clamp(elapsed / flightMs, 0.0, 1.0));
             e.meshT = t;
@@ -475,7 +501,7 @@ private:
 
     void AdvanceRestoreEntry(FlightEntry& e, double nowMs, std::vector<std::function<void()>>& due) const
     {
-        const double flightMs = std::max(1.0, config_.flightMs);
+        const double flightMs = std::max(1.0, e.flightMs);
         if (e.phase == GenieFlightPhase::PouringOut) {
             const double elapsed = std::max(0.0, nowMs - e.flightStartMs);
             const float t = 1.0f - static_cast<float>(std::clamp(elapsed / flightMs, 0.0, 1.0));
@@ -498,7 +524,7 @@ private:
             e.phase = GenieFlightPhase::Dissolving;
         }
         if (e.phase == GenieFlightPhase::Dissolving) {
-            const double dissolveMs = std::max(1.0, config_.dissolveMs);
+            const double dissolveMs = std::max(1.0, e.dissolveMs);
             const double elapsed = std::max(0.0, nowMs - e.dissolveStartMs);
             e.meshT = 0.0f;
             e.opacity = 1.0f - GenieSmoothStep(0.0f, static_cast<float>(dissolveMs), static_cast<float>(elapsed));

@@ -9,6 +9,7 @@
 #include "localization.h"
 #include "log.h"
 #include "render/capture.h"
+#include "render/genie_mesh.h"
 #include "render/shutdown_wait.h"
 #include "shell/desktop_agent_client.h"
 #include "shell/displays.h"
@@ -98,6 +99,8 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
     g_app.stage->SetExcluded(s.stageExcluded), SetUserGames(s.stageExcluded);
     g_app.stage->SetCloseButton(s.stageCloseButton), g_app.stage->SetScrollWrap(s.stageScrollWrap);
     g_app.stage->SetAvoid(s.stageAvoid), g_app.stage->SetEnabled(s.stageManager);
+    const GenieTiming gt = GenieTimingForSpeed(s.genieSpeed);
+    g_app.genie->SetTiming(gt.flightMs, gt.dissolveMs);
     g_app.genie->SetEnabled(s.genieMinimize && s.bar);
     g_app.preview->SetPeek(s.windowPeek);
     g_app.control->SetStage(s.stageManager, s.stageOnRight);
@@ -168,6 +171,7 @@ void ApplySettings(const Settings& s)
     g_app.control->SetRadius(radius), g_app.control->SetBarHeight(float(s.height));
     g_app.calendar->SetRadius(radius), g_app.calendar->SetBarHeight(float(s.height));
     g_app.start->SetBarHeight(float(s.height)), g_app.start->SetShowTray(s.startTray), g_app.start->SetShowStatus(s.startStatus);
+    g_app.start->SetHideLabels(s.startHideLabels);
     g_app.start->SetCentered(s.startCentered), g_app.start->SetPreferredSize(s.startSize), g_app.start->SetPreferredIcon(s.startIcon);
     g_app.notes->SetRadius(radius), g_app.notes->SetOptions(s.notifyTimeout, s.notifyHideBody, s.notifyPlacement, s.notifyFullscreen, s.notifyAlways);
     ApplyNotificationSources(s, badgesChanged);

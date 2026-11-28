@@ -274,6 +274,25 @@ PanelGlassHost::StepResult PanelGlassHost::SyncPanelCaptures(const std::vector<G
     return AcquirePanelCaptures(panels);
 }
 
+PanelGlassHost::StepResult PanelGlassHost::SeedStaticSecondaryCapture(HMONITOR monitor, PanelCapture& extra, bool hasVisiblePanel)
+{
+    if (extra.texture || extra.fresh || !hasVisiblePanel || remote_ || !extra.source->KeepsOwnWindowsOut())
+        return StepResult::Ok;
+    const double now = ClockMs();
+    if (extra.emptySinceMs == 0.0) {
+        extra.emptySinceMs = now;
+        return StepResult::Ok;
+    }
+    if (now - extra.emptySinceMs < 100.0)
+        return StepResult::Ok;
+    extra.emptySinceMs = 0.0;
+    if (!showOwnWindows_(false))
+        return StepResult::Exit;
+    mayShowInCapture_ = false;
+    extra.source = std::make_unique<MonitorCapture>(gpu_, monitor, frameEvent_);
+    return StepResult::Ok;
+}
+
 PanelGlassHost::StepResult PanelGlassHost::AcquirePanelCaptures(const std::vector<GlassPanel>& panels)
 {
     for (auto& [monitor, extra] : panelCaptures_) {
@@ -289,6 +308,7 @@ PanelGlassHost::StepResult PanelGlassHost::AcquirePanelCaptures(const std::vecto
             return StepResult::Retry;
         extra.fresh = frame && !(debugCapturable_ && extra.texture);
         if (extra.fresh) {
+            extra.emptySinceMs = 0.0;
             D3D11_TEXTURE2D_DESC desc{}, previous{};
             frame->GetDesc(&desc);
             if (extra.texture)
@@ -328,6 +348,8 @@ PanelGlassHost::StepResult PanelGlassHost::AcquirePanelCaptures(const std::vecto
             }
         }
         extra.source->Release();
+        if (const StepResult seed = SeedStaticSecondaryCapture(monitor, extra, !rects.empty()); seed != StepResult::Ok)
+            return seed;
     }
     return StepResult::Ok;
 }
@@ -456,7 +478,7 @@ void PanelGlassHost::RecordPanelPresent(PanelState& ps, const GlassPanel& p, int
     ++ps.burstFrames;
     if (!ps.ready) {
         ps.ready = true;
-        PostMessageW(p.hwnd, WM_GLASS_READY, 0, 0);
+        PostMessageW(p.hwnd, WM_GLASS_READY, WPARAM(p.shown), 0);
         wchar_t title[64] = {};
         InternalGetWindowText(p.hwnd, title, 64);
         Log(L"render: popup glass ready for %s (%dx%d px, %zu shapes, radius %.0f px, tint %.2f, ink %s)", title, w, h, gp_.size(),

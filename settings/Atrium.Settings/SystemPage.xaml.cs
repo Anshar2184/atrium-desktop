@@ -16,7 +16,16 @@ public sealed partial class SystemPage : UserControl
         InitializeComponent();
     }
 
-    internal Panel Sections => RootStack;
+    internal event RoutedEventHandler? AdminActionClicked;
+
+    internal void UpdateAdminCard(AdminCardState model)
+    {
+        AdminStatusText.Text = model.Status;
+        AdminNoteText.Text = model.Note;
+        AdminActionButton.Visibility = model.ButtonVisible ? Visibility.Visible : Visibility.Collapsed;
+        AdminActionButton.Content = model.ButtonText ?? string.Empty;
+        AdminActionButton.IsEnabled = model.ButtonEnabled;
+    }
 
     internal void Bind(Func<BarSettings> settings, Func<bool> isLoading, Action onChanged)
     {
@@ -37,7 +46,6 @@ public sealed partial class SystemPage : UserControl
     internal void Load(BarSettings s)
     {
         HideTaskbarSwitch.IsOn = s.HideTaskbar;
-        GenieSwitch.IsOn = s.GenieMinimize;
         PeekSwitch.IsOn = s.WindowPeek;
         HideBannersSwitch.IsOn = s.HideBanners;
         WinKeySwitch.IsOn = s.WinKeyStart;
@@ -103,10 +111,10 @@ public sealed partial class SystemPage : UserControl
     }
 
     private void OnHideTaskbarToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideTaskbar = HideTaskbarSwitch.IsOn);
-    private void OnGenieToggled(object sender, RoutedEventArgs e) => Apply(s => s.GenieMinimize = GenieSwitch.IsOn);
     private void OnPeekToggled(object sender, RoutedEventArgs e) => Apply(s => s.WindowPeek = PeekSwitch.IsOn);
     private void OnHideBannersToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideBanners = HideBannersSwitch.IsOn);
     private void OnWinKeyToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinKeyStart = WinKeySwitch.IsOn);
     private void OnWinNumbersToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinNumbers = WinNumbersSwitch.IsOn);
     private void OnRemoteVisibleToggled(object sender, RoutedEventArgs e) => Apply(s => s.RemoteVisible = RemoteVisibleSwitch.IsOn);
+    private void OnAdminActionClicked(object sender, RoutedEventArgs e) => AdminActionClicked?.Invoke(sender, e);
 }

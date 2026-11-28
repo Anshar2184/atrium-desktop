@@ -47,6 +47,22 @@ int main()
               ClassifyWifiListStatus(2, true, true) == WifiListStatus::Ok && ClassifyWifiListStatus(1, false, false) == WifiListStatus::Error &&
               ClassifyWifiListStatus(0, false, false, ERROR_ACCESS_DENIED) == WifiListStatus::AccessDenied,
           "status classification");
+    Check(ResolveWifiSsid(L"Campus", true, L"Other") == L"Campus" && ResolveWifiSsid(L"", true, L"HiddenCorp") == L"HiddenCorp" &&
+              ResolveWifiSsid(L"", false, L"HiddenCorp").empty() && ResolveWifiSsid(L"", true, L"").empty() && ResolveWifiSsid(L"", true, nullptr).empty(),
+          "hidden profile SSID fallback");
+    const auto mergedHidden = MergeWifiNetworks({{L"", L"", 80, true, false, kGuid1},
+                                                 {ResolveWifiSsid(L"", true, L"HiddenCorp"), L"HiddenCorp", 70, true, false, kGuid1},
+                                                 {L"HiddenCorp", L"HiddenCorp", 85, true, true, kGuid2}});
+    Check(mergedHidden.size() == 1 && mergedHidden[0].ssid == L"HiddenCorp" && mergedHidden[0].connected && mergedHidden[0].signal == 85,
+          "MergeWifiNetworks drops empty SSID and merges resolved hidden profile");
+    const WifiListSummary connDenied = ClassifyWifiListRead(1, true, false, false, true);
+    const WifiListSummary connListOk = ClassifyWifiListRead(2, true, true, false, true);
+    const WifiListSummary disconnDenied = ClassifyWifiListRead(1, false, false, false, true);
+    const WifiListSummary noAdapter = ClassifyWifiListRead(0, false, false, false, false);
+    Check(connDenied.status == WifiListStatus::Ok && connDenied.listAccessDenied && connListOk.status == WifiListStatus::Ok && !connListOk.listAccessDenied &&
+              disconnDenied.status == WifiListStatus::AccessDenied && disconnDenied.listAccessDenied && noAdapter.status == WifiListStatus::NoAdapter &&
+              !noAdapter.listAccessDenied,
+          "ClassifyWifiListRead preserves listAccessDenied when connected");
 
     using K = NetworkLink::Kind;
     Check(PickPrimaryLink({}) == -1 && PickPrimaryLink({{1, K::Ethernet, false, 10}, {2, K::Wifi, true, 50}}) == 1 &&
@@ -54,16 +70,18 @@ int main()
               PickPrimaryLink({{2, K::Wifi, true, 25}, {1, K::Ethernet, true, 25}}) == 1 && WifiSteps(-1) == 3 && WifiSteps(20) == 1 && WifiSteps(40) == 2 &&
               WifiSteps(80) == 3,
           "primary link selection and WifiSteps");
-    SystemStatus legacy,
+    SystemStatus legacy, staleGlobal,
         both{.connected = true, .links = {{K::Ethernet, 1, L"Ethernet", L"CorpNet", true, true, -1}, {K::Wifi, 2, L"Wi-Fi", L"Home5G", true, false, 88}}},
         noPri{.links = {{K::Wifi, 2, L"Wi-Fi", L"Home5G", false, false, -1}, {K::Ethernet, 1, L"Ethernet", L"LAN", false, false, -1}}},
         single{.connected = true, .network = L"Home", .wifi = true, .signal = -1},
         wifiOnly{.connected = true, .wifi = true, .links = {{K::Wifi, 2, L"Wi-Fi", L"Home5G", true, true, 80}}},
         wiredOnly{.connected = true, .links = {{K::Ethernet, 1, L"Ethernet", L"Office", true, true, -1}}};
     DeriveNetworkStatus(legacy, true, true, L"Dialup", {true, true, L"Home", 75});
+    DeriveNetworkStatus(staleGlobal, false, false, L"", {true, true, L"HiddenCorp", 64});
     DeriveNetworkStatus(both, false, true, L"", {});
     DeriveNetworkStatus(noPri, true, true, L"", {});
-    Check(legacy.online && legacy.connected && legacy.wifi && legacy.signal == 75 && legacy.network == L"Dialup" && both.online && both.connected &&
+    Check(legacy.online && legacy.connected && legacy.wifi && legacy.signal == 75 && legacy.network == L"Dialup" && !staleGlobal.online &&
+              staleGlobal.connected && staleGlobal.wifi && staleGlobal.signal == 64 && staleGlobal.network == L"HiddenCorp" && both.online && both.connected &&
               !both.wifi && both.network == L"CorpNet" && both.signal == 0 && noPri.online && noPri.connected && !noPri.wifi && noPri.network == L"LAN",
           "DeriveNetworkStatus");
     Check(FormatNetworkTooltip(single) == L"Wi-Fi Home", "single wifi unknown signal omits signal");
@@ -76,6 +94,7 @@ int main()
     Check(FormatNetworkTooltip(single) == L"Office\nWi-Fi Wi-Fi\n5G\n+1 more" && WifiTileSubtitle(both, true, true, true, false) == L"Ethernet · Home5G" &&
               WifiTileSubtitle(both, true, true, true, true) == L"Ethernet · Connected" &&
               WifiTileSubtitle(both, true, true, false, false) == L"Off · Ethernet" && WifiTileSubtitle(wifiOnly, true, true, true, false) == L"Home5G" &&
+              WifiTileSubtitle(wifiOnly, false, false, false, false) == L"Home5G" && WifiTileSubtitle(wiredOnly, true, false, false, false) == L"Ethernet" &&
               WifiTileSubtitle(wiredOnly, true, true, true, false) == L"Ethernet",
           "tooltip and control centre subtitles");
 

@@ -4,6 +4,7 @@
 
 #include "clock.h"
 #include "localization.h"
+#include "shell/launchpad_categories.h"
 
 #include <windowsx.h>
 #include <imm.h>
@@ -27,7 +28,7 @@ bool Launchpad::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
     case WM_TIMER:
         if (w == kCloseTimer)
             Finish();
-        else if (w == kCaretTimer && (searchFocused_ || namingFolder_))
+        else if (w == kCaretTimer && (searchFocused_ || inlineEdit_ != InlineEdit::None))
             surface_.Invalidate(); // the caret blinks
         else if (w == kDragTimer)
             DragTick();
@@ -47,16 +48,18 @@ bool Launchpad::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
         }
         const int h = closing_ ? kGlass : HitAt(pt);
         const int tile = h >= 0 ? h : -1;
-        if (tile != hover_) {
+        if (tile != hover_ || h != hoverHit_) {
             hover_ = tile;
+            hoverHit_ = h;
             surface_.Invalidate();
         }
         return true;
     }
     case WM_MOUSELEAVE:
         tracking_ = false;
-        if (hover_ != -1) {
+        if (hover_ != -1 || hoverHit_ != kGlass) {
             hover_ = -1;
+            hoverHit_ = kGlass;
             surface_.Invalidate();
         }
         return true;
@@ -79,8 +82,17 @@ bool Launchpad::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
         }
         return true;
     case WM_RBUTTONUP: AppMenu(pt); return true;
-    case WM_MOUSEWHEEL: Wheel(GET_WHEEL_DELTA_WPARAM(w)); return true;
-    case WM_MOUSEHWHEEL: Wheel(-GET_WHEEL_DELTA_WPARAM(w)); return true;
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL: {
+        const int delta = m == WM_MOUSEWHEEL ? GET_WHEEL_DELTA_WPARAM(w) : -GET_WHEEL_DELTA_WPARAM(w);
+        const POINT contentPt = surface_.ScreenToContent(pt);
+        const float s = surface_.Scale();
+        const float cx = float(contentPt.x) / s, cy = float(contentPt.y) / s;
+        if (!closing_ && cx >= catBarRect_.left && cx < catBarRect_.right && cy >= catBarRect_.top && cy < catBarRect_.bottom && ScrollCategories(delta))
+            return true;
+        Wheel(delta);
+        return true;
+    }
     case WM_KEYDOWN: return Key(w);
     case WM_CHAR:
         Type(wchar_t(w));
@@ -99,7 +111,7 @@ bool Launchpad::ImeMessage(UINT m, WPARAM w, LPARAM l, LRESULT& result)
     switch (m) {
     case WM_IME_SETCONTEXT: result = DefWindowProcW(surface_.Hwnd(), m, w, l & ~LPARAM(ISC_SHOWUICOMPOSITIONWINDOW)); return true;
     case WM_IME_STARTCOMPOSITION:
-        searchFocused_ = !namingFolder_;
+        searchFocused_ = inlineEdit_ == InlineEdit::None;
         surface_.Invalidate();
         PlaceIme();
         result = 0;
@@ -115,7 +127,7 @@ bool Launchpad::ImeMessage(UINT m, WPARAM w, LPARAM l, LRESULT& result)
                 }
                 ImmReleaseContext(surface_.Hwnd(), imc);
             }
-            searchFocused_ = !namingFolder_ && (searchFocused_ || !composition_.empty());
+            searchFocused_ = inlineEdit_ == InlineEdit::None && (searchFocused_ || !composition_.empty());
         } else if (l == 0 || (l & GCS_RESULTSTR)) {
             composition_.clear();
         }
@@ -139,13 +151,14 @@ bool Launchpad::Key(WPARAM key)
 {
     if (closing_)
         return false;
-    if (namingFolder_) {
+    if (inlineEdit_ != InlineEdit::None) {
         if (key == VK_ESCAPE)
-            FinishFolderNaming(false);
+            FinishInlineEdit(false);
         else if (key == VK_RETURN)
-            FinishFolderNaming(true);
+            FinishInlineEdit(true);
         else if (key == VK_BACK && !nameDraft_.empty()) {
             nameDraft_.pop_back();
+            PlaceIme();
             surface_.Invalidate();
         }
         return true;
@@ -191,12 +204,12 @@ bool Launchpad::Key(WPARAM key)
     return true;
 }
 
-// Typing goes to the open folder's title while renaming, otherwise to the search.
+// Typing goes to the active inline editor (folder or category name), otherwise to the search.
 void Launchpad::Type(wchar_t ch)
 {
     if (closing_ || ch < 32 || ch == 127)
         return;
-    if (namingFolder_) {
+    if (inlineEdit_ != InlineEdit::None) {
         if (nameDraft_.size() < 40) {
             nameDraft_ += ch;
             PlaceIme();
@@ -225,9 +238,14 @@ void Launchpad::Press(POINT pt)
     dragMs_ = ClockMs();
     lastDragX_ = float(pt.x) / surface_.Scale();
     pressed_ = HitAt(pt);
-    if (namingFolder_ && pressed_ != kFolderTitle)
-        FinishFolderNaming(true);
-    searchFocused_ = !namingFolder_ && pressed_ == kSearch;
+    if (inlineEdit_ != InlineEdit::None) {
+        const bool insideEdit = (inlineEdit_ == InlineEdit::Folder && pressed_ == kFolderTitle) ||
+                                (inlineEdit_ == InlineEdit::NewCategory && pressed_ == kCatEditBox) ||
+                                (inlineEdit_ == InlineEdit::RenameCategory && pressed_ == EditCategoryHitId());
+        if (!insideEdit)
+            FinishInlineEdit(true);
+    }
+    searchFocused_ = inlineEdit_ == InlineEdit::None && pressed_ == kSearch;
     surface_.Invalidate();
 }
 
@@ -291,7 +309,15 @@ void Launchpad::Release(POINT pt)
         Launch(was);
     else if (was == kFolderTitle && at == kFolderTitle && IsCustomFolder(openFolder_))
         StartFolderNaming();
-    else if (was <= -2 && was > kFolderTitle && at == was)
+    else if (was == kCatAdd && at == kCatAdd)
+        StartCategoryEdit(InlineEdit::NewCategory, {});
+    else if (was <= kCatBase && was > kCatEditBox && at == was) {
+        const int pillIdx = kCatBase - was;
+        if (pillIdx == 0)
+            ShowCategory(kAllCategoryId);
+        else if (pillIdx - 1 >= 0 && pillIdx - 1 < int(layout_.categories.size()))
+            ShowCategory(layout_.categories[size_t(pillIdx - 1)].id);
+    } else if (was <= -2 && was > kCatAdd && at == was)
         SetPage(-2 - was);
     else if (was == kGlass && at == kGlass && !openFolder_.empty() && query_.empty())
         ShowFolder({}); // the empty glass around a folder's apps closes the folder
@@ -300,12 +326,28 @@ void Launchpad::Release(POINT pt)
     surface_.Invalidate();
 }
 
+void Launchpad::RestoreFocusAfterMenu()
+{
+    menuOpen_ = false;
+    if (!surface_.Visible() || closing_)
+        return;
+    DWORD pid = 0;
+    const HWND fg = GetForegroundWindow();
+    if (fg)
+        GetWindowThreadProcessId(fg, &pid);
+    if (!fg || pid == GetCurrentProcessId())
+        SetForegroundWindow(surface_.Hwnd());
+    else
+        Close(false);
+}
+
 void Launchpad::OpenFolderMenu(const std::wstring& folderId, POINT screen)
 {
     if (!menu || !IsCustomFolder(folderId))
         return;
     menuOpen_ = true;
     hover_ = -1;
+    hoverHit_ = kGlass;
     surface_.Invalidate();
     std::vector<MenuEntry> entries = {{Tr(L"Open"), 1}, {Tr(L"Rename"), 2}, {}, {Tr(L"Ungroup folder"), 3}};
     menu->Open(
@@ -319,68 +361,63 @@ void Launchpad::OpenFolderMenu(const std::wstring& folderId, POINT screen)
             } else if (cmd == 3)
                 UngroupFolder(folderId);
         },
-        [this] {
-            menuOpen_ = false;
-            if (!surface_.Visible() || closing_)
-                return;
-            DWORD pid = 0;
-            const HWND fg = GetForegroundWindow();
-            if (fg)
-                GetWindowThreadProcessId(fg, &pid);
-            if (!fg || pid == GetCurrentProcessId())
-                SetForegroundWindow(surface_.Hwnd());
-            else
-                Close(false);
-        });
+        [this] { RestoreFocusAfterMenu(); });
 }
 
 void Launchpad::OpenBackgroundMenu(POINT screen)
 {
-    if (!menu || layout_.hidden.empty())
+    if (!menu)
         return;
     menuOpen_ = true;
     hover_ = -1;
+    hoverHit_ = kGlass;
     surface_.Invalidate();
-    std::vector<MenuEntry> entries = {{Tr(L"Removed from Launchpad"), 0, false, false, true}};
+    std::vector<MenuEntry> entries = {{Tr(L"New category"), 2}, {Tr(L"Reset default categories"), 3}};
     std::vector<std::wstring> hiddenIds;
-    const size_t limit = std::min<size_t>(12, layout_.hidden.size());
-    for (size_t i = 0; i < limit; ++i) {
-        const std::wstring& id = layout_.hidden[i];
-        auto it = std::ranges::find(apps_, id, &CatalogApp::id);
-        hiddenIds.push_back(id);
-        entries.push_back({it != apps_.end() ? it->name : id, 100 + int(i)});
+    if (!layout_.hidden.empty()) {
+        entries.push_back({});
+        entries.push_back({Tr(L"Removed from Launchpad"), 0, false, false, true});
+        const size_t limit = std::min<size_t>(12, layout_.hidden.size());
+        for (size_t i = 0; i < limit; ++i) {
+            const std::wstring& id = layout_.hidden[i];
+            auto it = std::ranges::find(apps_, id, &CatalogApp::id);
+            hiddenIds.push_back(id);
+            entries.push_back({it != apps_.end() ? it->name : id, 100 + int(i)});
+        }
+        entries.push_back({});
+        entries.push_back({Tr(L"Restore all removed apps"), 1});
     }
-    entries.push_back({});
-    entries.push_back({Tr(L"Restore all removed apps"), 1});
     menu->Open(
         std::move(entries), screen, MenuPlace::Below,
         [this, hiddenIds = std::move(hiddenIds)](int cmd) {
             if (cmd == 1)
                 RestoreAllHidden();
+            else if (cmd == 2)
+                StartCategoryEdit(InlineEdit::NewCategory, {});
+            else if (cmd == 3)
+                ResetDefaultCategories();
             else if (cmd >= 100 && size_t(cmd - 100) < hiddenIds.size())
                 RestoreApp(hiddenIds[size_t(cmd - 100)]);
         },
-        [this] {
-            menuOpen_ = false;
-            if (!surface_.Visible() || closing_)
-                return;
-            DWORD pid = 0;
-            const HWND fg = GetForegroundWindow();
-            if (fg)
-                GetWindowThreadProcessId(fg, &pid);
-            if (!fg || pid == GetCurrentProcessId())
-                SetForegroundWindow(surface_.Hwnd());
-            else
-                Close(false);
-        });
+        [this] { RestoreFocusAfterMenu(); });
 }
 
 void Launchpad::AppMenu(POINT pt)
 {
     const int at = closing_ || down_ || lifted_ >= 0 ? kGlass : HitAt(pt);
     const POINT screen = surface_.ContentToScreen(pt);
+    if (at <= kCatBase && at > kCatEditBox) {
+        if (!closing_ && !down_ && lifted_ < 0 && query_.empty() && openFolder_.empty()) {
+            const int pillIdx = kCatBase - at;
+            if (pillIdx == 0)
+                OpenCategoryMenu(-1, screen);
+            else if (pillIdx - 1 >= 0 && pillIdx - 1 < int(layout_.categories.size()))
+                OpenCategoryMenu(pillIdx - 1, screen);
+        }
+        return;
+    }
     if (at == kGlass) {
-        if (!closing_ && !down_ && lifted_ < 0 && query_.empty() && openFolder_.empty() && !layout_.hidden.empty())
+        if (!closing_ && !down_ && lifted_ < 0 && query_.empty() && openFolder_.empty())
             OpenBackgroundMenu(screen);
         return;
     }
@@ -396,9 +433,22 @@ void Launchpad::AppMenu(POINT pt)
     std::vector<AppMenuExtra> extras;
     if (IsCustomFolder(openFolder_))
         extras.push_back({Tr(L"Remove from folder"), [this, f = openFolder_, id = app.id] { RemoveAppFromFolder(f, id); }, true, true});
-    extras.push_back({Tr(L"Remove from Launchpad"), [this, app] { HideApp(app); }, !IsCustomFolder(openFolder_), true});
+    if (activeCategory_ != kAllCategoryId)
+        extras.push_back(
+            {Tr(L"Remove from this category"), [this, cid = activeCategory_, id = app.id] { RemoveAppFromCategory(cid, id); }, extras.empty(), true});
+    bool addedCatHeaderSep = false;
+    for (const LaunchpadCategory& cat : layout_.categories) {
+        if (cat.id == activeCategory_ || AppInLaunchpadCategory(app, StartFolderFor(app.id), cat))
+            continue;
+        const std::wstring catTitle = CategoryTitle(cat);
+        const bool sep = !addedCatHeaderSep && (extras.empty() || activeCategory_ != kAllCategoryId || IsCustomFolder(openFolder_));
+        addedCatHeaderSep = true;
+        extras.push_back({TrFormat(L"Add to %s", catTitle.c_str()), [this, cid = cat.id, id = app.id] { AddAppToCategory(cid, id); }, sep, true});
+    }
+    extras.push_back({Tr(L"Remove from Launchpad"), [this, app] { HideApp(app); }, true, true});
     menuOpen_ = true;
     hover_ = -1;
+    hoverHit_ = kGlass;
     surface_.Invalidate();
     onAppMenu(
         app, screen,
@@ -481,9 +531,10 @@ void Launchpad::PlaceIme()
         RECT win{};
         GetWindowRect(hwnd, &win);
         const RECT content = surface_.Rect();
-        const D2D1_RECT_F field = namingFolder_ ? folderTitleRect_ : SearchRect();
+        const bool editing = inlineEdit_ != InlineEdit::None;
+        const D2D1_RECT_F field = inlineEdit_ == InlineEdit::Folder ? folderTitleRect_ : editing ? catEditRect_ : SearchRect();
         const float s = surface_.Scale();
-        const float x = namingFolder_ ? (field.left + field.right) * 0.5f : caretX_ > 0 ? caretX_ : field.left + 36;
+        const float x = editing ? (field.left + field.right) * 0.5f : caretX_ > 0 ? caretX_ : field.left + 36;
         const float y = field.bottom + 4;
         const POINT pos{content.left - win.left + LONG(x * s), content.top - win.top + LONG(y * s)};
         COMPOSITIONFORM cf{};

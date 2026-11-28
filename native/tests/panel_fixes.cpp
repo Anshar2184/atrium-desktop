@@ -274,6 +274,16 @@ int main()
     check(ShouldDeferPanelInk(true, 0, 200.0, 100.0), "subsequent panel ink defers while backdrop animates within 250 ms");
     check(!ShouldDeferPanelInk(true, 0, 350.0, 100.0), "deferred panel ink flushes at >= 250 ms");
     check(!ShouldDeferPanelInk(false, 1, 200.0, 100.0), "panel ink does not defer when !inkOwed");
+    check(AcceptGlassReadyMessage(false, true, false, 2, 2), "matching glassShown WM_GLASS_READY is accepted when visible");
+    check(!AcceptGlassReadyMessage(false, true, false, 1, 2), "stale glassShown WM_GLASS_READY is rejected after reopen");
+    check(!AcceptGlassReadyMessage(false, true, false, 0, 2), "zero-generation WM_GLASS_READY is rejected");
+    check(AcceptGlassReadyMessage(false, false, true, 2, 2), "matching WM_GLASS_READY is accepted while hiding");
+    check(!AcceptGlassReadyMessage(false, false, false, 2, 2), "WM_GLASS_READY is rejected when completely hidden");
+    check(!AcceptGlassReadyMessage(true, true, false, 2, 2), "duplicate WM_GLASS_READY is ignored when already ready");
+    check(ShouldUsePlainPanel(false, true, 100.0, 100.0, 300.0), "missing GlassHost uses plain panel");
+    check(!ShouldUsePlainPanel(true, true, 2000.0, 100.0, 300.0), "ready glass never falls back to plain panel");
+    check(!ShouldUsePlainPanel(true, false, 1100.0, 1000.0, 300.0), "reopened Surface with fresh shownMs does not show plain panel");
+    check(ShouldUsePlainPanel(true, false, 1350.0, 1000.0, 300.0), "unready glass past wait ceiling falls back to plain panel");
     CheckOffscreenRestorePlan(check);
     CheckClickThroughAndPeek(check);
     if (fail)

@@ -1,3 +1,4 @@
+#include "render/desktop_backdrop.h"
 #include "render/desktop_backdrop_target.h"
 
 #include <iostream>
@@ -158,12 +159,20 @@ bool CheckBoundedAsyncRetirementBudget()
                    "stalled async close must time out within 250ms budget without blocking caller");
 }
 
+bool CheckRetryBackoffCurve()
+{
+    return Require(atrium::ComputeDesktopBackdropRetryDelayMs(0) == 2000.0 && atrium::ComputeDesktopBackdropRetryDelayMs(1) == 2000.0 &&
+                       atrium::ComputeDesktopBackdropRetryDelayMs(2) == 10000.0 && atrium::ComputeDesktopBackdropRetryDelayMs(3) == 60000.0 &&
+                       atrium::ComputeDesktopBackdropRetryDelayMs(4) == 300000.0 && atrium::ComputeDesktopBackdropRetryDelayMs(10) == 300000.0,
+                   "Progman hard failure retry backoff follows 2s -> 10s -> 60s -> 300s cap");
+}
+
 } // namespace
 
 int main()
 {
     if (!CheckRaisedAndUnsplitDesktop() || !CheckSplitDesktopWithLiveWallpaper() || !CheckSplitDesktopFallbacks() ||
-        !CheckSkipFailedWorkerAndMissingDesktop() || !CheckBoundedAsyncRetirementBudget())
+        !CheckSkipFailedWorkerAndMissingDesktop() || !CheckBoundedAsyncRetirementBudget() || !CheckRetryBackoffCurve())
         return 1;
     std::cout << "Desktop backdrop target selection checks passed.\n";
     return 0;

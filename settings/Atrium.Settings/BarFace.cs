@@ -239,6 +239,8 @@ internal sealed partial class BarFace
         }
 
         // The logo: 80 % of the icon square, a gap of 8 %, corners of 10 % of a pane.
+        _logo.Visibility = l.StartX >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (l.StartX >= 0)
         {
             var (x, y, size) = Item(l.StartX);
             double w = size * 0.80, gap = w * 0.08, pane = (w - gap) / 2, r = pane * 0.10;

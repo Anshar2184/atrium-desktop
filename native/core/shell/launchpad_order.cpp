@@ -26,36 +26,20 @@ std::wstring Str(const json::JsonObject& o, const wchar_t* key)
     return o.HasKey(key) && o.GetNamedValue(key).ValueType() == json::JsonValueType::String ? std::wstring(o.GetNamedString(key)) : std::wstring();
 }
 
-} // namespace
+bool ContainsId(const std::vector<std::wstring>& list, std::wstring_view id) { return std::ranges::find(list, id) != list.end(); }
 
-std::wstring LaunchpadLayout::NewFolderId() const
+void SanitizeFolders(std::vector<LaunchpadFolder>& list, std::vector<std::wstring>& seenFolderIds, const std::vector<std::wstring>& hidden)
 {
-    unsigned long next = 1;
-    for (const LaunchpadFolder& f : folders)
-        if (f.id.starts_with(L"folder:"))
-            next = std::max(next, std::wcstoul(f.id.c_str() + 7, nullptr, 10) + 1);
-    return L"folder:" + std::to_wstring(next);
-}
-
-void LaunchpadLayout::Clamp()
-{
-    std::vector<std::wstring> cleanHidden;
-    for (std::wstring& id : hidden)
-        if (!id.empty() && std::ranges::find(cleanHidden, id) == cleanHidden.end())
-            cleanHidden.push_back(std::move(id));
-    hidden = std::move(cleanHidden);
-    auto isHidden = [&](const std::wstring& id) { return std::ranges::find(hidden, id) != hidden.end(); };
-
-    std::vector<std::wstring> seenFolderIds, seenFolderApps;
+    std::vector<std::wstring> seenFolderApps;
     std::vector<LaunchpadFolder> cleanFolders;
-    for (LaunchpadFolder& f : folders) {
-        if (!f.id.starts_with(L"folder:") || std::ranges::find(seenFolderIds, f.id) != seenFolderIds.end())
+    for (LaunchpadFolder& f : list) {
+        if (!f.id.starts_with(L"folder:") || f.id.size() <= 7 || ContainsId(seenFolderIds, f.id))
             continue;
         std::vector<std::wstring> cleanApps;
         for (std::wstring& a : f.apps) {
-            if (a.empty() || a.starts_with(L"folder:") || a.starts_with(L'#') || isHidden(a))
+            if (a.empty() || a.starts_with(L"folder:") || a.starts_with(L'#') || ContainsId(hidden, a))
                 continue;
-            if (std::ranges::find(seenFolderApps, a) != seenFolderApps.end())
+            if (ContainsId(seenFolderApps, a))
                 continue;
             seenFolderApps.push_back(a);
             cleanApps.push_back(std::move(a));
@@ -66,15 +50,138 @@ void LaunchpadLayout::Clamp()
         f.apps = std::move(cleanApps);
         cleanFolders.push_back(std::move(f));
     }
-    folders = std::move(cleanFolders);
+    list = std::move(cleanFolders);
+}
 
-    std::vector<std::wstring> cleanOrder;
-    for (std::wstring& id : order) {
-        if (id.empty() || isHidden(id) || std::ranges::find(cleanOrder, id) != cleanOrder.end())
+void SanitizeOrder(std::vector<std::wstring>& list, const std::vector<std::wstring>& hidden)
+{
+    std::vector<std::wstring> clean;
+    for (std::wstring& id : list) {
+        if (id.empty() || ContainsId(hidden, id) || ContainsId(clean, id))
             continue;
-        cleanOrder.push_back(std::move(id));
+        clean.push_back(std::move(id));
     }
-    order = std::move(cleanOrder);
+    list = std::move(clean);
+}
+
+void SanitizePinned(std::vector<std::wstring>& list, const std::vector<std::wstring>& hidden)
+{
+    std::vector<std::wstring> clean;
+    for (std::wstring& id : list) {
+        if (id.empty() || id.starts_with(L"folder:") || id.starts_with(L'#') || ContainsId(hidden, id) || ContainsId(clean, id))
+            continue;
+        clean.push_back(std::move(id));
+    }
+    list = std::move(clean);
+}
+
+void SanitizeExcluded(std::vector<std::wstring>& list, const std::vector<std::wstring>& pinned)
+{
+    std::vector<std::wstring> clean;
+    for (std::wstring& id : list) {
+        if (id.empty() || ContainsId(pinned, id) || ContainsId(clean, id))
+            continue;
+        clean.push_back(std::move(id));
+    }
+    list = std::move(clean);
+}
+
+void ReadStringArray(const json::JsonObject& o, const wchar_t* key, std::vector<std::wstring>& out, size_t maxCount)
+{
+    if (!o.HasKey(key) || o.GetNamedValue(key).ValueType() != json::JsonValueType::Array)
+        return;
+    for (const auto& v : o.GetNamedArray(key))
+        if (v.ValueType() == json::JsonValueType::String && out.size() < maxCount)
+            out.emplace_back(v.GetString());
+}
+
+void ReadFoldersArray(const json::JsonObject& o, const wchar_t* key, std::vector<LaunchpadFolder>& out, size_t maxFolders)
+{
+    if (!o.HasKey(key) || o.GetNamedValue(key).ValueType() != json::JsonValueType::Array)
+        return;
+    for (const auto& v : o.GetNamedArray(key)) {
+        if (v.ValueType() != json::JsonValueType::Object || out.size() >= maxFolders)
+            continue;
+        const auto fo = v.GetObject();
+        LaunchpadFolder f{Str(fo, L"id"), Str(fo, L"name"), {}};
+        ReadStringArray(fo, L"apps", f.apps, 512);
+        out.push_back(std::move(f));
+    }
+}
+
+json::JsonArray MakeStringArray(const std::vector<std::wstring>& list)
+{
+    json::JsonArray arr;
+    for (const std::wstring& s : list)
+        arr.Append(json::JsonValue::CreateStringValue(s));
+    return arr;
+}
+
+json::JsonArray MakeFoldersArray(const std::vector<LaunchpadFolder>& list)
+{
+    json::JsonArray folders;
+    for (const LaunchpadFolder& f : list) {
+        json::JsonObject fo;
+        fo.SetNamedValue(L"id", json::JsonValue::CreateStringValue(f.id));
+        fo.SetNamedValue(L"name", json::JsonValue::CreateStringValue(f.name));
+        fo.SetNamedValue(L"apps", MakeStringArray(f.apps));
+        folders.Append(fo);
+    }
+    return folders;
+}
+
+} // namespace
+
+std::wstring LaunchpadLayout::NewCategoryId() const
+{
+    unsigned long next = 1;
+    for (const LaunchpadCategory& c : categories)
+        if (c.id.starts_with(L"cat:"))
+            next = (std::max)(next, std::wcstoul(c.id.c_str() + 4, nullptr, 10) + 1);
+    return L"cat:" + std::to_wstring(next);
+}
+
+std::wstring LaunchpadLayout::NewFolderId() const
+{
+    unsigned long next = 1;
+    auto scan = [&](const std::vector<LaunchpadFolder>& list) {
+        for (const LaunchpadFolder& f : list)
+            if (f.id.starts_with(L"folder:"))
+                next = (std::max)(next, std::wcstoul(f.id.c_str() + 7, nullptr, 10) + 1);
+    };
+    scan(folders);
+    for (const LaunchpadCategory& c : categories)
+        scan(c.folders);
+    return L"folder:" + std::to_wstring(next);
+}
+
+void LaunchpadLayout::Clamp()
+{
+    std::vector<std::wstring> cleanHidden;
+    for (std::wstring& id : hidden)
+        if (!id.empty() && !ContainsId(cleanHidden, id))
+            cleanHidden.push_back(std::move(id));
+    hidden = std::move(cleanHidden);
+
+    std::vector<std::wstring> seenFolderIds;
+    SanitizeFolders(folders, seenFolderIds, hidden);
+    SanitizeOrder(order, hidden);
+
+    std::vector<std::wstring> seenCategoryIds;
+    std::vector<LaunchpadCategory> cleanCategories;
+    for (LaunchpadCategory& c : categories) {
+        if (c.id.empty() || ContainsId(seenCategoryIds, c.id))
+            continue;
+        if (cleanCategories.size() >= 32)
+            break;
+        seenCategoryIds.push_back(c.id);
+        SanitizePinned(c.pinned, hidden);
+        SanitizeExcluded(c.excluded, c.pinned);
+        SanitizeFolders(c.folders, seenFolderIds, hidden);
+        SanitizeOrder(c.order, hidden);
+        cleanCategories.push_back(std::move(c));
+    }
+    categories = std::move(cleanCategories);
 }
 
 bool ParseLaunchpadLayoutJson(std::wstring_view text, LaunchpadLayout& layout)
@@ -83,57 +190,53 @@ bool ParseLaunchpadLayoutJson(std::wstring_view text, LaunchpadLayout& layout)
     json::JsonObject o{nullptr};
     if (text.empty() || !json::JsonObject::TryParse(text, o))
         return false;
-    if (o.HasKey(L"order") && o.GetNamedValue(L"order").ValueType() == json::JsonValueType::Array)
-        for (const auto& v : o.GetNamedArray(L"order"))
-            if (v.ValueType() == json::JsonValueType::String && layout.order.size() < 4096)
-                layout.order.emplace_back(v.GetString());
-    if (o.HasKey(L"folders") && o.GetNamedValue(L"folders").ValueType() == json::JsonValueType::Array) {
-        for (const auto& v : o.GetNamedArray(L"folders")) {
-            if (v.ValueType() != json::JsonValueType::Object)
+    ReadStringArray(o, L"order", layout.order, 4096);
+    ReadFoldersArray(o, L"folders", layout.folders, 512);
+    ReadStringArray(o, L"hidden", layout.hidden, 4096);
+    if (o.HasKey(L"categories") && o.GetNamedValue(L"categories").ValueType() == json::JsonValueType::Array) {
+        layout.categoriesInitialized = true;
+        for (const auto& v : o.GetNamedArray(L"categories")) {
+            if (v.ValueType() != json::JsonValueType::Object || layout.categories.size() >= 64)
                 continue;
-            const auto fo = v.GetObject();
-            LaunchpadFolder f{Str(fo, L"id"), Str(fo, L"name"), {}};
-            if (fo.HasKey(L"apps") && fo.GetNamedValue(L"apps").ValueType() == json::JsonValueType::Array)
-                for (const auto& av : fo.GetNamedArray(L"apps"))
-                    if (av.ValueType() == json::JsonValueType::String && f.apps.size() < 512)
-                        f.apps.emplace_back(av.GetString());
-            layout.folders.push_back(std::move(f));
+            const auto co = v.GetObject();
+            LaunchpadCategory c{Str(co, L"id"), Str(co, L"preset"), Str(co, L"name"), {}, {}, {}, {}};
+            ReadStringArray(co, L"order", c.order, 4096);
+            ReadFoldersArray(co, L"folders", c.folders, 512);
+            ReadStringArray(co, L"pinned", c.pinned, 4096);
+            ReadStringArray(co, L"excluded", c.excluded, 4096);
+            layout.categories.push_back(std::move(c));
         }
     }
-    if (o.HasKey(L"hidden") && o.GetNamedValue(L"hidden").ValueType() == json::JsonValueType::Array)
-        for (const auto& v : o.GetNamedArray(L"hidden"))
-            if (v.ValueType() == json::JsonValueType::String && layout.hidden.size() < 4096)
-                layout.hidden.emplace_back(v.GetString());
     layout.Clamp();
     return true;
 }
 
 std::wstring SerializeLaunchpadLayoutJson(const LaunchpadLayout& layout)
 {
-    json::JsonArray order;
-    for (const std::wstring& id : layout.order)
-        order.Append(json::JsonValue::CreateStringValue(id));
     json::JsonObject o;
-    o.SetNamedValue(L"order", order);
-    if (!layout.folders.empty()) {
-        json::JsonArray folders;
-        for (const LaunchpadFolder& f : layout.folders) {
-            json::JsonObject fo;
-            fo.SetNamedValue(L"id", json::JsonValue::CreateStringValue(f.id));
-            fo.SetNamedValue(L"name", json::JsonValue::CreateStringValue(f.name));
-            json::JsonArray apps;
-            for (const std::wstring& a : f.apps)
-                apps.Append(json::JsonValue::CreateStringValue(a));
-            fo.SetNamedValue(L"apps", apps);
-            folders.Append(fo);
+    o.SetNamedValue(L"order", MakeStringArray(layout.order));
+    if (!layout.folders.empty())
+        o.SetNamedValue(L"folders", MakeFoldersArray(layout.folders));
+    if (!layout.hidden.empty())
+        o.SetNamedValue(L"hidden", MakeStringArray(layout.hidden));
+    if (layout.categoriesInitialized || !layout.categories.empty()) {
+        json::JsonArray cats;
+        for (const LaunchpadCategory& c : layout.categories) {
+            json::JsonObject co;
+            co.SetNamedValue(L"id", json::JsonValue::CreateStringValue(c.id));
+            co.SetNamedValue(L"preset", json::JsonValue::CreateStringValue(c.preset));
+            co.SetNamedValue(L"name", json::JsonValue::CreateStringValue(c.name));
+            if (!c.order.empty())
+                co.SetNamedValue(L"order", MakeStringArray(c.order));
+            if (!c.folders.empty())
+                co.SetNamedValue(L"folders", MakeFoldersArray(c.folders));
+            if (!c.pinned.empty())
+                co.SetNamedValue(L"pinned", MakeStringArray(c.pinned));
+            if (!c.excluded.empty())
+                co.SetNamedValue(L"excluded", MakeStringArray(c.excluded));
+            cats.Append(co);
         }
-        o.SetNamedValue(L"folders", folders);
-    }
-    if (!layout.hidden.empty()) {
-        json::JsonArray hidden;
-        for (const std::wstring& id : layout.hidden)
-            hidden.Append(json::JsonValue::CreateStringValue(id));
-        o.SetNamedValue(L"hidden", hidden);
+        o.SetNamedValue(L"categories", cats);
     }
     return std::wstring(o.Stringify());
 }

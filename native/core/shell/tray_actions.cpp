@@ -700,6 +700,11 @@ void TrayModel::DoubleClick(const TrayIcon& icon, bool continuation, RECT cell)
 
 void TrayModel::OpenSystemTray() { EnqueueUrgent({false, {}, tray::Action::Left, true}); }
 
+bool TrayModel::OpenIcon(const TrayIcon& icon)
+{
+    return ClickHosted(icon, tray::HostAction::Open, {}, true) || (EnqueueUrgent({false, icon, tray::Action::Left, false, true}), true);
+}
+
 bool TrayModel::OpenExisting(const std::wstring& exe, DWORD preferredPid)
 {
     if (exe.empty())
@@ -716,7 +721,7 @@ bool TrayModel::OpenExisting(const std::wstring& exe, DWORD preferredPid)
         }
     }
     if (chosen)
-        return ClickHosted(*chosen, tray::HostAction::Open, {}, true) || (EnqueueUrgent({false, *chosen, tray::Action::Left, false, true}), true);
+        return OpenIcon(*chosen);
     std::wstring lowerExe = exe;
     LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, lowerExe.c_str(), int(lowerExe.size()), lowerExe.data(), int(lowerExe.size()), nullptr, nullptr, 0);
     std::wstring fileName = PathFindFileNameW(lowerExe.c_str());
@@ -726,7 +731,7 @@ bool TrayModel::OpenExisting(const std::wstring& exe, DWORD preferredPid)
     icon.exe = std::move(lowerExe);
     if (const auto it = std::ranges::find_if(current, [&](const TrayIcon& t) { return t.exe == icon.exe; }); it != current.end())
         icon = *it;
-    return ClickHosted(icon, tray::HostAction::Open, {}, true) || (EnqueueUrgent({false, icon, tray::Action::Left, false, true}), true);
+    return OpenIcon(icon);
 }
 
 void TrayModel::RunClickJob(IUIAutomation* uia, const Job& job, const tray::ShellSession& initialSession, ULONGLONG findStart)

@@ -46,6 +46,19 @@ struct AudioRead {
 namespace {
 
 bool In(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+
+bool NetworkStateChanged(const SystemStatus& a, const SystemStatus& b)
+{
+    if (a.connected != b.connected || a.wifi != b.wifi || a.network != b.network || a.links.size() != b.links.size())
+        return true;
+    for (size_t i = 0; i < a.links.size(); ++i) {
+        const NetworkLink& x = a.links[i];
+        const NetworkLink& y = b.links[i];
+        if (x.kind != y.kind || x.luid != y.luid || x.alias != y.alias || x.network != y.network || x.internet != y.internet || x.primary != y.primary)
+            return true;
+    }
+    return false;
+}
 void OpenUri(const wchar_t* uri)
 {
     LaunchRequest req;
@@ -109,8 +122,12 @@ float ControlCenter::PageHeight(Page page) const
     size_t n = page == Page::Wifi ? networks_.size() : devices_.size();
     bool off = page == Page::Wifi ? radiosRead_ && !radios_.wifiOn : !radios_.btOn;
     int rows = off ? 1 : std::clamp(int(n), 1, kMaxRows);
-    if (page == Page::Wifi && !off && networks_.empty() && scanned_ && wifiStatus_ == WifiListStatus::AccessDenied)
-        rows = 2;
+    if (page == Page::Wifi && !off && scanned_) {
+        if (networks_.empty() && wifiStatus_ == WifiListStatus::AccessDenied)
+            rows = 2;
+        else if (!networks_.empty() && wifiListAccessDenied_)
+            rows = std::min(int(kMaxRows), int(n) + 2);
+    }
     return kHeader + float(rows) * kRowH + kFooter + 6;
 }
 
@@ -204,8 +221,11 @@ void ControlCenter::Close()
 void ControlCenter::SetStatus(const SystemStatus& status)
 {
     if (dragging_.empty() && !(status_ == status)) {
+        const bool rescanWifi = page_ == Page::Wifi && surface_.Visible() && NetworkStateChanged(status_, status);
         status_ = status;
         surface_.Invalidate();
+        if (rescanWifi)
+            Scan(false);
     }
 }
 
@@ -581,6 +601,7 @@ void ControlCenter::OnWifiList()
     if (r && r->first > acceptedGen_ && surface_.Visible() && (r->first == scanGen_ || !r->second.networks.empty())) {
         acceptedGen_ = r->first;
         wifiStatus_ = r->second.status;
+        wifiListAccessDenied_ = r->second.listAccessDenied;
         networks_ = std::move(r->second.networks);
         scanned_ = true;
         scanning_ = again || r->first != scanGen_;

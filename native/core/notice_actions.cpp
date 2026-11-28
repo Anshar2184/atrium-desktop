@@ -17,6 +17,18 @@ namespace atrium {
 
 namespace {
 
+struct ScopedHandle {
+    HANDLE handle = nullptr;
+    explicit ScopedHandle(HANDLE h) : handle(h) {}
+    ScopedHandle(const ScopedHandle&) = delete;
+    ScopedHandle& operator=(const ScopedHandle&) = delete;
+    ~ScopedHandle()
+    {
+        if (handle)
+            CloseHandle(handle);
+    }
+};
+
 std::wstring StemOf(const std::wstring& s)
 {
     std::wstring v = FoldCase(s);
@@ -24,6 +36,15 @@ std::wstring StemOf(const std::wstring& s)
         v.resize(bang);
     v = v.substr(v.find_last_of(L"\\/") + 1);
     return (v.size() > 4 && v.ends_with(L".exe")) ? v.substr(0, v.size() - 4) : v;
+}
+
+std::wstring_view NoticeAumidView(const Notice& n)
+{
+    if (!n.appId.empty())
+        return n.appId;
+    if (n.action.starts_with(L"app:"))
+        return std::wstring_view(n.action).substr(4);
+    return {};
 }
 
 std::optional<TrayIcon> TrayIconOf(const TrayModel* tray, const Notice& n)
@@ -35,21 +56,27 @@ std::optional<TrayIcon> TrayIconOf(const TrayModel* tray, const Notice& n)
         for (const TrayIcon& icon : icons)
             if (icon.hostKey == n.trayHostKey)
                 return icon;
-    const std::wstring a = StemOf(n.app), b = StemOf(n.appId);
-    auto matchesName = [&](const TrayIcon& icon) {
-        const std::wstring stem = icon.exe.empty() ? L"" : StemOf(icon.exe), tip = FoldCase(TrayModel::Title(icon.tip));
-        return std::ranges::any_of(std::array<const std::wstring*, 2>{&a, &b}, [&](const std::wstring* ptr) {
-            const std::wstring& name = *ptr;
-            return name.size() >= 2 && (stem == name || (tip.starts_with(name) && (tip.size() == name.size() || !iswalnum(tip[name.size()]))));
-        });
+    const std::wstring noticeFamily = ExtractPackageFamilyName(NoticeAumidView(n));
+    auto matchesIcon = [&](const TrayIcon& icon) {
+        if (TrayIconMatchesNotice(icon, n))
+            return true;
+        if (noticeFamily.empty())
+            return false;
+        const DWORD pid = icon.pid ? icon.pid : tray::RecordPid(icon.recordId);
+        if (pid == 0)
+            return false;
+        const ScopedHandle proc{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
+        return proc.handle && ExtractPackageFamilyName(ProcessAumid(proc.handle)) == noticeFamily;
     };
     if (n.pid != 0)
-        for (const TrayIcon& icon : icons)
-            if (icon.pid == n.pid && matchesName(icon))
+        for (const TrayIcon& icon : icons) {
+            const DWORD iconPid = icon.pid ? icon.pid : tray::RecordPid(icon.recordId);
+            if (iconPid == n.pid && matchesIcon(icon))
                 return icon;
+        }
     std::optional<TrayIcon> firstMatch;
     for (const TrayIcon& icon : icons) {
-        if (!matchesName(icon))
+        if (!matchesIcon(icon))
             continue;
         if (icon.flashing)
             return icon;
@@ -83,6 +110,48 @@ bool LaunchNoticeApp(const std::wstring& aumid)
 }
 
 } // namespace
+
+std::wstring ExtractPackageFamilyName(std::wstring_view aumidOrWindowsAppsExe)
+{
+    if (aumidOrWindowsAppsExe.empty())
+        return {};
+    const std::wstring folded = FoldCase(std::wstring(aumidOrWindowsAppsExe));
+    if (const size_t at = std::min(folded.find(L"\\windowsapps\\"), folded.find(L"/windowsapps/")); at != std::wstring::npos) {
+        const size_t start = at + 13;
+        const size_t end = folded.find_first_of(L"\\/", start);
+        if (end == std::wstring::npos)
+            return {};
+        const std::wstring_view folder = std::wstring_view(folded).substr(start, end - start);
+        const size_t first = folder.find(L'_'), last = folder.rfind(L'_');
+        if (first == std::wstring_view::npos || last == first || first == 0 || last + 1 >= folder.size())
+            return {};
+        return std::wstring(folder.substr(0, first)) + L"_" + std::wstring(folder.substr(last + 1));
+    }
+    if (const size_t bang = folded.find(L'!'); bang != std::wstring::npos) {
+        const std::wstring_view prefix = std::wstring_view(folded).substr(0, bang);
+        const size_t us = prefix.find(L'_');
+        if (us != std::wstring_view::npos && us > 0 && us + 1 < prefix.size())
+            return std::wstring(prefix);
+    }
+    return {};
+}
+
+bool TrayIconMatchesNotice(const TrayIcon& icon, const Notice& n)
+{
+    if (!n.trayHostKey.empty() && icon.hostKey == n.trayHostKey)
+        return true;
+    const std::wstring noticeAumid(NoticeAumidView(n));
+    const std::wstring noticeFamily = ExtractPackageFamilyName(noticeAumid);
+    const std::wstring iconFamily = !icon.exe.empty() ? ExtractPackageFamilyName(icon.exe) : std::wstring{};
+    if (!noticeFamily.empty() && !iconFamily.empty() && noticeFamily == iconFamily)
+        return true;
+    const std::wstring a = StemOf(n.app), b = StemOf(noticeAumid);
+    const std::wstring stem = icon.exe.empty() ? L"" : StemOf(icon.exe), tip = FoldCase(TrayModel::Title(icon.tip));
+    return std::ranges::any_of(std::array<const std::wstring*, 2>{&a, &b}, [&](const std::wstring* ptr) {
+        const std::wstring& name = *ptr;
+        return name.size() >= 2 && (stem == name || (tip.starts_with(name) && (tip.size() == name.size() || !iswalnum(tip[name.size()]))));
+    });
+}
 
 bool ShouldOpenSystemNotificationCenter(std::wstring_view source, std::wstring_view appId)
 {
@@ -168,7 +237,17 @@ bool RunNoticeAction(const NoticeActionEnv& env, const Notice& n)
         if (env.wechat)
             env.wechat->OpenChat(n.title, n.pid);
         return true;
-    case NoticeAppRoute::ClickTrayIcon: clickTray(); return true;
+    case NoticeAppRoute::ClickTrayIcon:
+        if (trayIcon && env.tray) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            // A non-hosted MSIX record-only icon (overflow closed, no live UIA runtimeId) cannot be
+            // clicked directly without popping Explorer's overflow; activate its AUMID first instead.
+            if (trayIcon->hostKey.empty() && trayIcon->runtimeId.empty() && !trayIcon->flashing && aumid.find(L'!') != std::wstring::npos &&
+                LaunchNoticeApp(aumid))
+                return true;
+            env.tray->OpenIcon(*trayIcon);
+        }
+        return true;
     case NoticeAppRoute::ShowAppWindow: ShowNoticeAppTarget(env.tasks, appTaskKey, n.pid); return true;
     case NoticeAppRoute::ActivateAumid:
     case NoticeAppRoute::ShellOpen: return LaunchNoticeApp(aumid);

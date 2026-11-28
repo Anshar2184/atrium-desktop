@@ -129,6 +129,8 @@ public:
     static bool SyntheticPointerInFlight() { return tray::g_pointerInFlight; }
     // Opens an existing background session; false when the app is not in the tray/running.
     bool OpenExisting(const std::wstring& exe, DWORD preferredPid = 0);
+    // Activates a known tray icon and permits program-wake fallback when no UI window shows.
+    bool OpenIcon(const TrayIcon& icon);
     // The tray host (setting `trayHost`): the apps' icons as they send them, clicked with
     // the shell's own messages. Icons only Explorer's tray has stay in the list. UI thread.
     void SetDesktopAgent(DesktopAgentClient* agent)

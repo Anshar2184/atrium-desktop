@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../settings/Atrium.Settings/BarSettings.cs" Link="BarSettings.cs" />
+    <Compile Include="../../settings/Atrium.Settings/BarSettings.Json.cs" Link="BarSettings.Json.cs" />
     <Compile Include="../../settings/Atrium.Settings/BitsTransfer.cs" Link="BitsTransfer.cs" />
     <Compile Include="../../settings/Atrium.Settings/CoreClient.cs" Link="CoreClient.cs" />
     <Compile Include="../../settings/Atrium.Settings/DesktopDisplay.cs" Link="DesktopDisplay.cs" />

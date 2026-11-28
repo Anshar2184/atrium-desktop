@@ -42,6 +42,8 @@ RECT Bar::EntryRect(const std::wstring& key) const
         return rect(scene_.clock);
     // Toasts still have an anchor when their taskbar entry is hidden.
     const LONG h = LONG(scene_.bar.bottom - scene_.bar.top);
+    if (key == kStartKey || key == kLaunchpadKey)
+        return frame.ToArea(RECT{LONG(scene_.bar.left), LONG(scene_.bar.top), LONG(scene_.bar.left) + h, LONG(scene_.bar.bottom)});
     return frame.ToArea(RECT{LONG(scene_.bar.right) - h, LONG(scene_.bar.top), LONG(scene_.bar.right), LONG(scene_.bar.bottom)});
 }
 

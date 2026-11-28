@@ -68,6 +68,8 @@ public:
     void SetShowStatus(bool on) { showStatus_ = on; }
     // In the middle of the screen rather than above the bar's left end (setting startCentered).
     void SetCentered(bool on) { centered_ = on; }
+    // Hide app and folder names under grid tiles (setting startHideLabels).
+    void SetHideLabels(bool on);
     // The menu's size and its icons' size (settings startSize and startIcon: small,
     // medium, large, xlarge; empty leaves the menu as it is).
     void SetPreferredSize(const std::wstring& name);
@@ -318,7 +320,7 @@ private:
     bool stale_ = false;    // the catalog changed while a tile was carried
     ULONGLONG lastClosed_ = 0;
     float radius_ = 30, barH_ = 60;
-    bool showTray_ = true, showStatus_ = true, centered_ = false;
+    bool showTray_ = true, showStatus_ = true, centered_ = false, hideLabels_ = false;
     // The open folder.
     int folder_ = -1;
     bool folderClosing_ = false;

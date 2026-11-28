@@ -232,12 +232,30 @@ bool TestWebAppAndLauncherMatching()
     return true;
 }
 
+bool TestCloseWindowDecision()
+{
+    using atrium::CloseAction;
+    using atrium::DecideCloseWindow;
+    if (DecideCloseWindow(WS_POPUP, false, false, UINT(-1)) != CloseAction::SendWmClose ||
+        DecideCloseWindow(WS_OVERLAPPED | WS_CAPTION, true, false, MF_BYCOMMAND) != CloseAction::SendWmClose ||
+        DecideCloseWindow(WS_OVERLAPPEDWINDOW, true, false, MF_DISABLED) != CloseAction::SkipDisabled ||
+        DecideCloseWindow(WS_OVERLAPPEDWINDOW, true, false, MF_GRAYED) != CloseAction::SkipDisabled ||
+        DecideCloseWindow(WS_OVERLAPPEDWINDOW, true, false, MF_ENABLED) != CloseAction::PostSysCommandClose ||
+        DecideCloseWindow(WS_OVERLAPPEDWINDOW, true, false, UINT(-1)) != CloseAction::PostSysCommandClose ||
+        DecideCloseWindow(WS_OVERLAPPEDWINDOW, true, true, MF_GRAYED) != CloseAction::PostSysCommandClose ||
+        DecideCloseWindow(WS_POPUP | WS_SYSMENU, false, false, MF_GRAYED) != CloseAction::PostSysCommandClose) {
+        std::fprintf(stderr, "FAIL: shell_taskbar DecideCloseWindow check failed\n");
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 int main()
 {
     if (!TestWindowResponsive() || !TestGamePredicates() || !TestPendingRestoresAndHiddenWindows() || !TestModalRestoreAndActivation() ||
-        !TestWebAppAndLauncherMatching())
+        !TestWebAppAndLauncherMatching() || !TestCloseWindowDecision())
         return 1;
     std::printf("ok: shell_taskbar checks passed\n");
     return 0;

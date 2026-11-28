@@ -31,6 +31,17 @@
 
 namespace atrium {
 
+// Pure glass-readiness state predicates (tested in panel_fixes).
+inline bool AcceptGlassReadyMessage(bool glassReady, bool visible, bool hiding, unsigned msgShown, unsigned activeShown)
+{
+    return !glassReady && (visible || hiding) && msgShown != 0 && msgShown == activeShown;
+}
+
+inline bool ShouldUsePlainPanel(bool hasHost, bool glassReady, double nowMs, double shownMs, double waitMs)
+{
+    return !hasHost || (!glassReady && (nowMs - shownMs) > waitMs);
+}
+
 // A piece of glass in a popup: content coordinates, DIP.
 struct ShapeDip {
     D2D1_RECT_F rect;
@@ -209,6 +220,7 @@ public:
 private:
     friend class Canvas;
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
+    bool HandleFrameMessage(UINT m, WPARAM w);
     bool HandleMouse(UINT m, LPARAM& l);
     void Paint();      // the frame now, unless one is being drawn: then the one after
     void PaintFrame();

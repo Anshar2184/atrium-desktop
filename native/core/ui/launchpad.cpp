@@ -2,6 +2,7 @@
 
 #include "clock.h"
 #include "localization.h"
+#include "shell/launchpad_categories.h"
 #include "ui/launchpad_page_ids.h"
 
 #include <algorithm>
@@ -13,7 +14,7 @@ namespace atrium {
 
 namespace launchpad {
 
-constexpr double kOpenMs = 300, kCloseMs = 200;
+constexpr double kOpenMs = 300, kCloseMs = 200, kCatRevealMs = 200;
 constexpr double kLoadWaitMs = 4000; // the longest the spinner waits for the icons
 // The window: about two thirds of the work area, within these bounds (DIP), and 24 DIP clear of its edges.
 constexpr float kMinW = 680, kMaxW = 960, kMinH = 480, kMaxH = 660, kMinRadius = 26, kClear = 24;
@@ -44,13 +45,22 @@ void Launchpad::Open(RECT work, HWND previous)
 {
     previous_ = previous;
     layout_ = LoadLaunchpadLayout();
+    if (!layout_.categoriesInitialized)
+        layout_.categories = DefaultLaunchpadCategories();
+    activeCategory_ = kAllCategoryId;
+    catScrollX_ = catMaxScroll_ = 0.f;
+    ensureCatVisible_ = false;
+    catDragHover_ = -1;
     lifted_ = -1;
     liftedFromFolder_ = dragInFolder_ = false;
     mergeTarget_ = dragPendingSlot_ = -1;
     dragEdge_ = 0;
-    stale_ = namingFolder_ = false;
+    stale_ = false;
+    inlineEdit_ = InlineEdit::None;
+    editCatId_.clear();
     nameDraft_.clear();
     tilePos_.clear();
+    BuildStartFolderMap();
     apps_ = LaunchableApps();
     Split();
     openFolder_.clear();
@@ -68,11 +78,13 @@ void Launchpad::Open(RECT work, HWND previous)
     page_ = 0;
     pageShown_ = pageSpeed_ = 0;
     sel_ = hover_ = pressed_ = -1;
+    hoverHit_ = kGlass;
     down_ = dragging_ = closing_ = launched_ = false;
     wheel_ = 0;
     hoverAnim_.clear();
     KillTimer(surface_.Hwnd(), kCloseTimer);
     openedMs_ = lastPaint_ = revealedMs_ = ClockMs();
+    gridRevealMs_ = 0;
     pageIconIds_ = PageIconIds(page_);
     loading_ = !pageIconIds_.empty() && !catalog_.IconsReady(pageIconIds_, iconPx_); // current page icons first
     surface_.SetRadius(Radius());
@@ -83,6 +95,15 @@ void Launchpad::Open(RECT work, HWND previous)
         SetTimer(surface_.Hwnd(), kCaretTimer, std::max(1u, blink), nullptr);
     PlaceIme();
     catalog_.Refresh();
+}
+
+void Launchpad::SetHideLabels(bool on)
+{
+    if (hideLabels_ == on)
+        return;
+    hideLabels_ = on;
+    if (surface_.Visible())
+        surface_.Invalidate();
 }
 
 void Launchpad::Size(RECT work)
@@ -147,6 +168,10 @@ void Launchpad::Prewarm(RECT work)
     if (surface_.Visible() || !catalog_.Loaded())
         return;
     layout_ = LoadLaunchpadLayout();
+    if (!layout_.categoriesInitialized)
+        layout_.categories = DefaultLaunchpadCategories();
+    activeCategory_ = kAllCategoryId;
+    BuildStartFolderMap();
     apps_ = LaunchableApps();
     Split();
     Size(work);
@@ -178,7 +203,10 @@ void Launchpad::Close(bool launched)
     KillTimer(surface_.Hwnd(), kCaretTimer);
     KillTimer(surface_.Hwnd(), kDragTimer);
     composition_.clear();
-    searchFocused_ = namingFolder_ = false;
+    searchFocused_ = false;
+    inlineEdit_ = InlineEdit::None;
+    editCatId_.clear();
+    catDragHover_ = -1;
     lifted_ = -1;
     SetTimer(surface_.Hwnd(), kCloseTimer, UINT(kCloseMs) + 20, nullptr);
     surface_.Invalidate();
@@ -215,6 +243,7 @@ void Launchpad::Refresh(bool listChanged)
                                  return a.id == b.id && a.name == b.name && a.system == b.system && a.microsoft == b.microsoft;
                              });
         if (changed) {
+            BuildStartFolderMap();
             apps_ = std::move(apps);
             Split();
             if (!openFolder_.empty()) {
@@ -268,20 +297,10 @@ std::wstring Launchpad::FolderTitle(std::wstring_view id) const
 
 bool Launchpad::Hidden(const std::wstring& id) const { return std::ranges::find(layout_.hidden, id) != layout_.hidden.end(); }
 
-// Built-in utilities go into System apps, built-in Microsoft tools into Microsoft apps, user folders hold grouped apps.
-void Launchpad::Split()
+void Launchpad::SplitCustomFolders(const std::map<std::wstring, const CatalogApp*>& byId, const std::vector<LaunchpadFolder>& folders,
+                                   std::set<std::wstring>& grouped)
 {
-    tiles_.clear();
-    microsoft_.clear();
-    system_.clear();
-    customFolders_.clear();
-    customFolderNames_.clear();
-    std::map<std::wstring, const CatalogApp*> byId;
-    for (const CatalogApp& app : apps_)
-        if (!Hidden(app.id))
-            byId.emplace(app.id, &app);
-    std::set<std::wstring> grouped;
-    for (const LaunchpadFolder& f : layout_.folders) {
+    for (const LaunchpadFolder& f : folders) {
         if (!IsCustomFolder(f.id))
             continue;
         std::vector<CatalogApp> members;
@@ -295,20 +314,45 @@ void Launchpad::Split()
         customFolders_[f.id] = std::move(members);
         tiles_.push_back(CatalogApp{.name = title, .id = f.id});
     }
+}
+
+// Built-in utilities go into System apps, built-in Microsoft tools into Microsoft apps, user folders hold grouped apps.
+void Launchpad::Split()
+{
+    tiles_.clear();
+    microsoft_.clear();
+    system_.clear();
+    customFolders_.clear();
+    customFolderNames_.clear();
+    const LaunchpadCategory* cat = ActiveCategory();
+    if (activeCategory_ != kAllCategoryId && !cat)
+        activeCategory_ = kAllCategoryId;
+    std::map<std::wstring, const CatalogApp*> byId;
     for (const CatalogApp& app : apps_)
-        if (!Hidden(app.id) && !grouped.contains(app.id))
-            (app.system ? system_ : app.microsoft ? microsoft_ : tiles_).push_back(app);
-    if (!microsoft_.empty())
-        tiles_.push_back(CatalogApp{.name = Tr(L"Microsoft apps"), .id = kMicrosoftFolderId});
-    if (!system_.empty())
-        tiles_.push_back(CatalogApp{.name = Tr(L"System apps"), .id = kFolderId});
+        if (!Hidden(app.id) && (!cat || AppInLaunchpadCategory(app, StartFolderFor(app.id), *cat)))
+            byId.emplace(app.id, &app);
+    std::set<std::wstring> grouped;
+    SplitCustomFolders(byId, cat ? cat->folders : layout_.folders, grouped);
+    if (!cat) {
+        for (const CatalogApp& app : apps_)
+            if (!Hidden(app.id) && !grouped.contains(app.id))
+                (app.system ? system_ : app.microsoft ? microsoft_ : tiles_).push_back(app);
+        if (!microsoft_.empty())
+            tiles_.push_back(CatalogApp{.name = Tr(L"Microsoft apps"), .id = kMicrosoftFolderId});
+        if (!system_.empty())
+            tiles_.push_back(CatalogApp{.name = Tr(L"System apps"), .id = kFolderId});
+    } else {
+        for (const CatalogApp& app : apps_)
+            if (byId.contains(app.id) && !grouped.contains(app.id))
+                tiles_.push_back(app);
+    }
     ApplyOrder();
 }
 
 void Launchpad::ShowFolder(const std::wstring& id)
 {
-    if (namingFolder_)
-        FinishFolderNaming(false);
+    if (inlineEdit_ != InlineEdit::None)
+        FinishInlineEdit(false);
     const std::wstring closing = openFolder_;
     openFolder_ = id;
     sel_ = hover_ = pressed_ = -1;
@@ -411,34 +455,54 @@ void Launchpad::Paint(Canvas& c)
     c.BeginGroup(a, 1 + (closing_ ? 0.05f : 0.08f) * (1 - a), w_ / 2, h_ / 2);
     hits_.clear();
     visibleIcons_.clear();
+    tipText_.clear();
+    tipRect_ = {};
+    catBarRect_ = {};
+    catDragPills_.clear();
     PaintSearch(c, t, a);
     if (loading_) {
         PaintSpinner(c, t, a);
     } else {
-        const float r = closing_ || revealedMs_ <= openedMs_ ? 1.f : motion::EaseOut(float((c.now - revealedMs_) / kOpenMs));
-        if (r < 1)
-            c.Continue();
-        c.BeginGroup(r, 1 + 0.08f * (1 - r), w_ / 2, h_ / 2);
-        if (Shown().empty() && !query_.empty())
-            c.Text(Tr(L"No matching apps"), D2D1::RectF(0, h_ / 2 - 14, w_, h_ / 2 + 14), 17, t.subtext, DWRITE_FONT_WEIGHT_NORMAL, 1);
-        else if (!openFolder_.empty() && query_.empty())
-            PaintFolderHeader(c, t, r);
-        const int first = int(std::floor(pageShown_));
-        for (int page = first; page <= first + 1; ++page)
-            if (page >= 0 && page < Pages() && std::abs(float(page) - pageShown_) < 1)
-                PaintPage(c, t, page, (float(page) - pageShown_) * w_);
-        if (gliding_)
-            c.Continue();
-        gliding_ = false;
-        PaintLifted(c, t);
-        PaintDots(c, t);
-        c.EndGroup();
+        PaintRevealedSheet(c, t);
     }
     c.EndGroup();
     if (visibleIcons_ != askedIcons_) {
         askedIcons_ = visibleIcons_;
         catalog_.SetVisibleIcons(VisibleIconsOwner::Launchpad, visibleIcons_); // the pages on screen first
     }
+}
+
+void Launchpad::PaintRevealedSheet(Canvas& c, const Theme& t)
+{
+    const float r = closing_ || revealedMs_ <= openedMs_ ? 1.f : motion::EaseOut(float((c.now - revealedMs_) / kOpenMs));
+    if (r < 1)
+        c.Continue();
+    c.BeginGroup(r, 1 + 0.08f * (1 - r), w_ / 2, h_ / 2);
+    if (!openFolder_.empty() && query_.empty())
+        PaintFolderHeader(c, t, r);
+    else if (query_.empty() && openFolder_.empty())
+        PaintCategoryBar(c, t, r);
+    const float e = closing_ || gridRevealMs_ <= 0 ? 1.f : motion::EaseOut(float((c.now - gridRevealMs_) / kCatRevealMs));
+    if (e < 1)
+        c.Continue();
+    c.BeginGroup(e, 1 + 0.04f * (1 - e), w_ / 2, (grid_.gridTop + h_ - kDotsFromBottom) * 0.5f);
+    if (Shown().empty() && !query_.empty())
+        c.Text(Tr(L"No matching apps"), D2D1::RectF(0, h_ / 2 - 14, w_, h_ / 2 + 14), 17, t.subtext, DWRITE_FONT_WEIGHT_NORMAL, 1);
+    else if (query_.empty() && openFolder_.empty() && Shown().empty() && activeCategory_ != kAllCategoryId)
+        c.Text(Tr(L"No apps in this category"), D2D1::RectF(0, h_ / 2 - 14, w_, h_ / 2 + 14), 17, t.subtext, DWRITE_FONT_WEIGHT_NORMAL, 1);
+    const int first = int(std::floor(pageShown_));
+    for (int page = first; page <= first + 1; ++page)
+        if (page >= 0 && page < Pages() && std::abs(float(page) - pageShown_) < 1)
+            PaintPage(c, t, page, (float(page) - pageShown_) * w_);
+    if (gliding_)
+        c.Continue();
+    gliding_ = false;
+    PaintDots(c, t);
+    c.EndGroup();
+    PaintHoverTip(c, t);
+    PaintDragEdgeArrows(c, t);
+    PaintLifted(c, t);
+    c.EndGroup();
 }
 
 void Launchpad::PaintSearch(Canvas& c, const Theme& t, float shown)
@@ -465,40 +529,50 @@ void Launchpad::PaintSearch(Canvas& c, const Theme& t, float shown)
     }
     // The caret, blinking at the system's pace (kCaretTimer repaints).
     const UINT blink = GetCaretBlinkTime();
-    if (shown >= 1 && searchFocused_ && !namingFolder_ && (blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0))
+    if (shown >= 1 && searchFocused_ && inlineEdit_ == InlineEdit::None && (blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0))
         c.Fill(D2D1::RectF(caretX_, r.top + 9, caretX_ + 1.5f, r.bottom - 9), 0.75f, t.text);
     hits_.push_back({r, kSearch});
+}
+
+void Launchpad::PaintInlineText(Canvas& c, const Theme& t, D2D1_RECT_F rect, float fontSize, const wchar_t* placeholder, float shown) const
+{
+    const float midY = (rect.top + rect.bottom) * 0.5f;
+    const float boxW = rect.right - rect.left;
+    const bool empty = nameDraft_.empty() && composition_.empty();
+    const std::wstring shownText = empty ? std::wstring(placeholder) : nameDraft_ + composition_;
+    c.Text(shownText, rect, fontSize, empty ? t.subtext : t.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
+    const float maxTextW = std::max(1.f, boxW - 16.f);
+    const float textW = empty ? 0.f : std::min(c.TextWidth(shownText, fontSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), maxTextW);
+    const float cx = (rect.left + rect.right) * 0.5f;
+    const float endX = empty ? cx - std::min(c.TextWidth(shownText, fontSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), maxTextW) * 0.5f : cx + textW * 0.5f + 1.f;
+    if (!composition_.empty()) {
+        const float preW = std::min(c.TextWidth(nameDraft_, fontSize, DWRITE_FONT_WEIGHT_SEMI_BOLD), maxTextW);
+        const float startX = cx - textW * 0.5f + preW;
+        if (endX > startX)
+            c.Line(startX, midY + fontSize * 0.65f, endX, midY + fontSize * 0.65f, t.text, 1.f);
+    }
+    const UINT blink = GetCaretBlinkTime();
+    if (shown >= 1.f && (blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0))
+        c.Fill(D2D1::RectF(endX, midY - fontSize * 0.6f, endX + 1.5f, midY + fontSize * 0.6f), 0.75f, t.text);
 }
 
 void Launchpad::PaintFolderHeader(Canvas& c, const Theme& t, float shown)
 {
     const float top = kSearchTop + kSearchH + 6, midY = (top + grid_.gridTop) * 0.5f;
     const std::wstring title = FolderTitle(openFolder_);
-    const float boxW = std::clamp(std::max(180.f, c.TextWidth(namingFolder_ ? nameDraft_ + composition_ : title, 15) + 32.f), 180.f, w_ * 0.5f);
+    const bool editing = inlineEdit_ == InlineEdit::Folder;
+    const float boxW =
+        std::clamp(std::max(180.f, c.TextWidth(editing ? nameDraft_ + composition_ : title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 32.f), 180.f, w_ * 0.5f);
     folderTitleRect_ = D2D1::RectF((w_ - boxW) * 0.5f, midY - 15, (w_ + boxW) * 0.5f, midY + 15);
     if (IsCustomFolder(openFolder_))
         hits_.push_back({folderTitleRect_, kFolderTitle});
-    if (!namingFolder_) {
+    if (!editing) {
         c.Text(title, D2D1::RectF(0, top, w_, grid_.gridTop), 15, t.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
         return;
     }
     c.Fill(folderTitleRect_, 8, Alpha(t.hover, 1.5f));
     c.Stroke(folderTitleRect_, 8, Alpha(t.accent, 0.85f), 1.5f);
-    const std::wstring shownText = nameDraft_.empty() && composition_.empty() ? Tr(L"New folder") : nameDraft_ + composition_;
-    const bool placeholder = nameDraft_.empty() && composition_.empty();
-    c.Text(shownText, folderTitleRect_, 15, placeholder ? t.subtext : t.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
-    const float maxTextW = boxW - 16.f;
-    const float textW = placeholder ? 0.f : std::min(c.TextWidth(shownText, 15), maxTextW);
-    const float endX = placeholder ? w_ * 0.5f - std::min(c.TextWidth(shownText, 15), maxTextW) * 0.5f : w_ * 0.5f + textW * 0.5f + 1.f;
-    if (!composition_.empty()) {
-        const float preW = std::min(c.TextWidth(nameDraft_, 15), maxTextW);
-        const float startX = w_ * 0.5f - textW * 0.5f + preW;
-        if (endX > startX)
-            c.Line(startX, midY + 10, endX, midY + 10, t.text, 1);
-    }
-    const UINT blink = GetCaretBlinkTime();
-    if (shown >= 1 && (blink == INFINITE || (ULONGLONG(c.now) / std::max(1u, blink)) % 2 == 0))
-        c.Fill(D2D1::RectF(endX, midY - 9, endX + 1.5f, midY + 9), 0.75f, t.text);
+    PaintInlineText(c, t, folderTitleRect_, 15.f, Tr(L"New folder"), shown);
 }
 
 void Launchpad::PaintPage(Canvas& c, const Theme& t, int page, float dx)
@@ -532,7 +606,7 @@ void Launchpad::PaintPage(Canvas& c, const Theme& t, int page, float dx)
 
 void Launchpad::PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int index, D2D1_RECT_F cell)
 {
-    const float icon = grid_.iconDip, block = icon + kLabelGap + kLabelH;
+    const float icon = grid_.iconDip, block = hideLabels_ ? icon : icon + kLabelGap + kLabelH;
     const float cx = (cell.left + cell.right) / 2, top = cell.top + (cell.bottom - cell.top - block) / 2;
     const D2D1_RECT_F ir = D2D1::RectF(cx - icon / 2, top, cx + icon / 2, top + icon);
     // Under the pointer or the keys: a soft plate behind the icon and its name.
@@ -556,6 +630,13 @@ void Launchpad::PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int 
     else
         PaintIcon(c, t, app.id, ir);
     c.EndGroup();
+    if (hideLabels_) {
+        if (index >= 0 && hover_ == index && lifted_ < 0 && !menuOpen_ && !closing_ && !app.name.empty()) {
+            tipText_ = app.name;
+            tipRect_ = D2D1::RectF(cell.left, ir.bottom + 4, cell.right, cell.bottom);
+        }
+        return;
+    }
     c.Text(app.name, D2D1::RectF(cell.left + 6, ir.bottom + kLabelGap, cell.right - 6, ir.bottom + kLabelGap + kLabelH), kLabel, t.text,
            DWRITE_FONT_WEIGHT_NORMAL, 1);
 }
@@ -608,6 +689,55 @@ void Launchpad::PaintDots(Canvas& c, const Theme& t)
         c.Circle(x, y, kDot, Alpha(t.text, 0.28f + 0.62f * lit));
         hits_.push_back({D2D1::RectF(x - kDotStep / 2, y - 12, x + kDotStep / 2, y + 12), -2 - p});
     }
+}
+
+void Launchpad::PaintDragEdgeArrows(Canvas& c, const Theme& t)
+{
+    const DragEdgeHint hint = ComputeDragEdgeHint(lifted_ >= 0, Arranging(), page_, Pages(), dragEdge_, c.now - dragEdgeMs_, kDragEdgeMs);
+    if (dragEdge_ != 0)
+        c.Continue();
+    const float leftVis = Hover(c, kEdgeLeftAnim, hint.showLeft);
+    const float rightVis = Hover(c, kEdgeRightAnim, hint.showRight);
+    if (leftVis <= 0.001f && rightVis <= 0.001f)
+        return;
+
+    const float gridBottom = grid_.gridTop + float(grid_.rows) * grid_.cellH;
+    const float cy = grid_.gridTop + float(grid_.rows) * grid_.cellH * 0.5f;
+    const float leftEdge = std::max(kDragEdgeMargin, grid_.gridLeft - 4.f);
+    const float rightEdge = std::min(w_ - kDragEdgeMargin, grid_.gridLeft + float(grid_.cols) * grid_.cellW + 4.f);
+    const float leftCx = std::max(26.f, leftEdge * 0.5f);
+    const float rightCx = w_ - std::max(26.f, (w_ - rightEdge) * 0.5f);
+
+    auto drawSide = [&](int dir, float vis, float cx) {
+        if (vis <= 0.001f)
+            return;
+        const D2D1_RECT_F pill = D2D1::RectF(cx - 18.f, cy - 34.f, cx + 18.f, cy + 34.f);
+        const wchar_t* glyph = dir < 0 ? L"\uE76B" : L"\uE76C";
+        if (hint.activeEdge != dir) {
+            c.Fill(pill, 18.f, Alpha(t.hover, 1.35f * vis));
+            c.Stroke(pill, 18.f, Alpha(t.text, 0.16f * vis), 1.f);
+            c.Glyph(glyph, pill, 15.f, Alpha(t.subtext, 0.90f * vis));
+            return;
+        }
+        const D2D1_RECT_F wash = dir < 0 ? D2D1::RectF(0.f, grid_.gridTop, 30.f, gridBottom) : D2D1::RectF(w_ - 30.f, grid_.gridTop, w_, gridBottom);
+        const D2D1_COLOR_F edgeCol = Alpha(t.accent, 0.12f * vis);
+        const D2D1_COLOR_F clearCol = D2D1::ColorF(t.accent.r, t.accent.g, t.accent.b, 0.f);
+        c.Gradient(wash, 0.f, dir < 0 ? edgeCol : clearCol, dir < 0 ? clearCol : edgeCol, false);
+        c.BeginGroup(1.f, 1.06f, cx, cy);
+        c.Fill(pill, 18.f, Alpha(t.accent, 0.18f * vis));
+        if (hint.progress > 0.001f) {
+            c.Clip(D2D1::RectF(pill.left, pill.bottom - 68.f * hint.progress, pill.right, pill.bottom));
+            c.Fill(pill, 18.f, Alpha(t.accent, 0.35f * vis));
+            c.Unclip();
+        }
+        c.Stroke(pill, 18.f, Alpha(t.accent, 0.90f * vis), 1.5f);
+        c.Glyph(glyph, pill, 15.f, Alpha(t.text, vis));
+        c.EndGroup();
+        if (hint.progress < 1.f)
+            c.Continue();
+    };
+    drawSide(-1, leftVis, leftCx);
+    drawSide(1, rightVis, rightCx);
 }
 
 } // namespace atrium

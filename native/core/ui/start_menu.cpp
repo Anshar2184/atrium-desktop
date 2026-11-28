@@ -91,6 +91,15 @@ std::wstring StartMenu::IconSizeName() const
     return kNames[layout_.icon];
 }
 
+void StartMenu::SetHideLabels(bool on)
+{
+    if (on == hideLabels_)
+        return;
+    hideLabels_ = on;
+    if (surface_.Visible())
+        surface_.Invalidate();
+}
+
 void StartMenu::LoadAccount()
 {
     if (!userName_.empty())

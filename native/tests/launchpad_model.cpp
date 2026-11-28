@@ -29,8 +29,11 @@ void TestGridLayout()
     Check(large.cols == 7 && large.rows == 5 && large.perPage == 35, "1920x1080 uses 7x5 grid");
     Check(Near(large.iconDip, 64.0f), "large grid uses 64 DIP icons");
     Check(Near(large.gridLeft * 2.0f + large.cellW * 7.0f, 1920.0f), "large grid is horizontally centered");
-    Check(Near((large.gridTop - 96.0f) * 2.0f + large.cellH * 5.0f, 1080.0f - 96.0f - 64.0f),
+    Check(Near((large.gridTop - 126.0f) * 2.0f + large.cellH * 5.0f, 1080.0f - 126.0f - 64.0f),
           "large grid is vertically centered between top and bottom reserves");
+
+    const auto full = ComputeLaunchpadGrid(1920.0f, 1080.0f, true);
+    Check(full.cols == 7 && full.rows == 5 && full.gridTop >= 154.0f, "fullscreen grid respects 154 DIP top reserve");
 
     const auto boundary = ComputeLaunchpadGrid(1200.0f, 720.0f);
     Check(boundary.cols == 7 && boundary.rows == 5 && Near(boundary.iconDip, 64.0f), "1200x720 boundary uses 7x5 grid");
@@ -43,7 +46,36 @@ void TestGridLayout()
     const auto compact = ComputeLaunchpadGrid(800.0f, 480.0f);
     Check(compact.cols == 5 && compact.rows == 4 && compact.perPage == 20, "800x480 uses 5x4 grid");
     Check(Near(compact.iconDip, 52.0f), "compact grid uses 52 DIP icons");
-    Check(compact.gridTop >= 96.0f, "compact grid respects top search bar reserve");
+    Check(compact.gridTop >= 126.0f, "compact grid respects top search and category bar reserve");
+}
+
+void TestDragEdgeHint()
+{
+    const auto idle = ComputeDragEdgeHint(false, true, 1, 3, 1, 225.0, 450);
+    Check(!idle.showLeft && !idle.showRight && idle.activeEdge == 0 && Near(idle.progress, 0.0f), "non-lifting hides edge hints");
+
+    const auto search = ComputeDragEdgeHint(true, false, 1, 3, -1, 225.0, 450);
+    Check(!search.showLeft && !search.showRight && search.activeEdge == 0 && Near(search.progress, 0.0f), "non-arranging hides edge hints");
+
+    const auto single = ComputeDragEdgeHint(true, true, 0, 1, 1, 225.0, 450);
+    Check(!single.showLeft && !single.showRight && single.activeEdge == 0 && Near(single.progress, 0.0f), "single page shows no edge hints");
+
+    const auto first = ComputeDragEdgeHint(true, true, 0, 3, -1, 225.0, 450);
+    Check(!first.showLeft && first.showRight && first.activeEdge == 0 && Near(first.progress, 0.0f), "first page hides left arrow and ignores left edge dwell");
+
+    const auto firstRight = ComputeDragEdgeHint(true, true, 0, 3, 1, 225.0, 450);
+    Check(!firstRight.showLeft && firstRight.showRight && firstRight.activeEdge == 1 && Near(firstRight.progress, 0.5f),
+          "first page right dwell computes 0.5 progress at half edgeMs");
+
+    const auto middleNeg = ComputeDragEdgeHint(true, true, 1, 3, -1, -20.0, 450);
+    Check(middleNeg.showLeft && middleNeg.showRight && middleNeg.activeEdge == -1 && Near(middleNeg.progress, 0.0f),
+          "middle page shows both arrows and clamps negative elapsedMs to 0");
+
+    const auto middleOver = ComputeDragEdgeHint(true, true, 1, 3, 1, 900.0, 450);
+    Check(middleOver.activeEdge == 1 && Near(middleOver.progress, 1.0f), "dwell progress clamps to 1.0");
+
+    const auto last = ComputeDragEdgeHint(true, true, 2, 3, 1, 225.0, 450);
+    Check(last.showLeft && !last.showRight && last.activeEdge == 0 && Near(last.progress, 0.0f), "last page hides right arrow and ignores right edge dwell");
 }
 
 void TestPaging()
@@ -226,6 +258,7 @@ void TestLaunchpadLayoutJson()
 int main()
 {
     TestGridLayout();
+    TestDragEdgeHint();
     TestPaging();
     TestMoveSelection();
     TestSelectionOnPage();

@@ -618,7 +618,7 @@ public sealed partial class MainWindow
                 ClockX = Slot(a.ClockX, b.ClockX),
                 ClockW = Mix(a.ClockW, b.ClockW),
                 SepX = Slot(a.SepX, b.SepX),
-                StartX = Mix(a.StartX, b.StartX),
+                StartX = Slot(a.StartX, b.StartX),
                 TrayX = Slot(a.TrayX, b.TrayX),
                 ImeX = Slot(a.ImeX, b.ImeX),
                 StatusX = Slot(a.StatusX, b.StatusX),

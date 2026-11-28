@@ -197,6 +197,8 @@ void DesktopBackdrop::Update(const std::wstring& mode)
             texture_ = nullptr; // not a picture of what comes next
         mode_ = want;
         retryMs_ = 0;
+        consecutiveProgmanFailures_ = 0;
+        lastLoggedFail_ = {};
     }
     if (mode_ == L"wallpaper" && !wallpaper_)
         StartWallpaper();
@@ -213,6 +215,8 @@ void DesktopBackdrop::UpdateDesktopMode()
         Log(L"render: the desktop window went away; capturing it again soon");
         StopCapture();
         retryMs_ = ClockMs() + kRetryMs;
+        consecutiveProgmanFailures_ = 0;
+        lastLoggedFail_ = {};
     }
     if (!session_ && (starting_ || ClockMs() >= retryMs_)) {
         const bool wasStarting = starting_ != nullptr;
@@ -299,6 +303,8 @@ void DesktopBackdrop::CheckCaptureTarget()
     Log(L"render: widgets' backdrop target changed to %s; switching capture", want.isProgman ? L"Progman" : L"WorkerW");
     StopCapture();
     retryMs_ = 0;
+    consecutiveProgmanFailures_ = 0;
+    lastLoggedFail_ = {};
 }
 
 void DesktopBackdrop::RunCaptureStart(const std::shared_ptr<Starting>& start, const wgd::Direct3D11::IDirect3DDevice& device)
@@ -398,17 +404,23 @@ bool DesktopBackdrop::StartCapture()
         const double now = ClockMs();
         const HWND skip = now < failedWorkerUntilMs_ ? failedWorker_ : nullptr;
         const DesktopBackdropTarget target = ResolveDesktopBackdropTarget(skip);
-        if (!target.hwnd)
+        if (!target.hwnd) {
+            retryMs_ = now + kRetryMs;
             return false;
+        }
         auto retirement = AsyncWorkSlot::Create();
-        if (!retirement)
+        if (!retirement) {
+            retryMs_ = now + kRetryMs;
             return false;
+        }
         auto start = std::make_shared<Starting>(frameEvent_);
         start->desktop = target.hwnd;
         start->isProgman = target.isProgman;
         start->retirement = std::move(retirement);
-        if (!SubmitCaptureStart(start, device_))
+        if (!SubmitCaptureStart(start, device_)) {
+            retryMs_ = now + kRetryMs;
             return false;
+        }
         starting_ = start;
         startingSince_ = now;
         return false;
@@ -444,15 +456,24 @@ bool DesktopBackdrop::StartCapture()
     }
     starting_.reset();
     if (!start->ok) {
+        const double now = ClockMs();
+        const bool isDuplicate = lastLoggedFail_.desktop == start->desktop && lastLoggedFail_.error == start->error;
+        lastLoggedFail_ = {start->desktop, start->error};
         if (!start->isProgman) {
             failedWorker_ = start->desktop;
-            failedWorkerUntilMs_ = ClockMs() + kFailedWorkerBackoffMs;
-            Log(L"render: live-wallpaper WorkerW cannot be captured (0x%08X); falling back to Progman", static_cast<unsigned>(start->error));
+            failedWorkerUntilMs_ = now + kFailedWorkerBackoffMs;
+            if (!isDuplicate)
+                Log(L"render: live-wallpaper WorkerW cannot be captured (0x%08X); falling back to Progman", static_cast<unsigned>(start->error));
         } else {
-            Log(L"render: the desktop window cannot be captured (0x%08X); widgets use the wallpaper", static_cast<unsigned>(start->error));
+            consecutiveProgmanFailures_ = std::min(consecutiveProgmanFailures_ + 1, 100);
+            retryMs_ = now + ComputeDesktopBackdropRetryDelayMs(consecutiveProgmanFailures_);
+            if (!isDuplicate)
+                Log(L"render: the desktop window cannot be captured (0x%08X); widgets use the wallpaper", static_cast<unsigned>(start->error));
         }
         return false;
     }
+    consecutiveProgmanFailures_ = 0;
+    lastLoggedFail_ = {};
     desktop_ = start->desktop;
     item_ = std::move(start->item);
     pool_ = std::move(start->pool);

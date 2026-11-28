@@ -40,6 +40,7 @@ struct Settings {
     double iconSize = 30;
     double iconSpacing = 5;          // gap between neighbouring icon plates (bar and right-hand entries)
     double magnify = 1.7;            // dock magnification under the pointer: icon scale, 1 = off
+    bool showStart = true;           // the start button at the left of the taskbar
     bool startTray = true;           // the tray's button in the start menu's capsule
     bool startStatus = true;         // the network, volume and battery buttons there
     // The start menu's: small | medium | large | xlarge; empty: as start.json has it
@@ -49,6 +50,7 @@ struct Settings {
     std::wstring startIcon;
     bool startCentered = false;       // the start menu opens in the middle of the screen, not at the left
     bool startWithBar = false;        // the Windows key brings an auto-hidden bar up with the start menu
+    bool startHideLabels = false;     // hide app/folder names under Start menu grid tiles
     bool hoverRise = false;           // glass rises with the pointer's magnification wave
     // A pointer resting just above the bar is answered ahead of time: the glass rises
     // to it (with hoverRise) and the icons magnify — each on its own switch.
@@ -66,6 +68,7 @@ struct Settings {
     bool showLaunchpad = true;       // the Launchpad entry next to the start logo
     std::wstring launchpadMaterial = L"bar"; // bar: the bar's glass | tint: the glass under a black veil
     std::wstring launchpadLayout = L"window"; // window: a window in the middle | fullscreen: the whole screen, as macOS
+    bool launchpadHideLabels = false; // hide app/folder names under Launchpad tiles
     bool showNowPlaying = true;      // the now-playing entry (visible while a player has a media session)
     bool nowPlayingShowPaused = true;
     std::wstring nowPlayingMotion = L"normal"; // off | subtle | normal | vivid
@@ -145,6 +148,7 @@ struct Settings {
     // Windows' own shell (shell/system_chrome.h): put back when turned off or on exit.
     bool hideTaskbar = true;         // the system taskbar is hidden while Atrium runs (a new installation's default)
     bool genieMinimize = false;      // windows minimize into their bar icon with the genie effect
+    std::wstring genieSpeed = L"normal"; // fastest | fast | normal | slow
     bool windowPeek = true;          // resting on a window's picture in the bar's preview shows that window, the others veiled
     bool hideBanners = false;        // Do Not Disturb: no system banners, the notifications still become cards
     bool winKeyStart = false;        // the Windows key alone opens Atrium's start menu instead of Windows'

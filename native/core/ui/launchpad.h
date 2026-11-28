@@ -40,6 +40,7 @@ public:
     void SetRadius(float dip) { radius_ = dip; }
     void SetTint(bool tint) { tint_ = tint; }
     void SetFullscreen(bool on) { full_ = on; } // launchpadLayout fullscreen: the whole monitor, as macOS's
+    void SetHideLabels(bool on);
     void Close(bool launched);
     bool Visible() const { return surface_.Visible(); }
     ULONGLONG LastClosed() const { return lastClosed_; }
@@ -53,19 +54,32 @@ public:
 
 private:
     static constexpr UINT_PTR kCloseTimer = 0x4C50, kCaretTimer = 0x4C51, kDragTimer = 0x4C53;
-    static constexpr int kSearch = -1, kFolderTitle = -900, kGlass = -1000;
+    static constexpr const wchar_t* kAllCategoryId = L"#all";
+    static constexpr int kSearch = -1, kCatAdd = -500, kCatBase = -501, kCatEditBox = -600, kFolderTitle = -900, kGlass = -1000;
+    static constexpr int kEdgeLeftAnim = -20001, kEdgeRightAnim = -20002;
+    static constexpr float kDragEdgeMargin = 40.f;
+    static constexpr UINT kDragEdgeMs = 450;
+    enum class InlineEdit { None, Folder, NewCategory, RenameCategory };
     struct Hit {
         D2D1_RECT_F rect;
-        int index; // into Shown(), kSearch, kFolderTitle, or -2 - n for page dot n
+        int index; // into Shown(), kSearch, kCatAdd, kCatBase - i, kCatEditBox, kFolderTitle, or -2 - n for page dot n
+    };
+    struct CatPillHit {
+        D2D1_RECT_F rect;
+        int catIndex = -1; // index into layout_.categories
     };
 
     // Painting (launchpad.cpp).
     void Paint(Canvas& c);
+    void PaintRevealedSheet(Canvas& c, const Theme& t);
     void PaintSearch(Canvas& c, const Theme& t, float shown);
     void PaintFolderHeader(Canvas& c, const Theme& t, float shown);
+    void PaintInlineText(Canvas& c, const Theme& t, D2D1_RECT_F rect, float fontSize, const wchar_t* placeholder, float shown) const;
     void PaintPage(Canvas& c, const Theme& t, int page, float dx);
     void PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int index, D2D1_RECT_F cell);
     void PaintDots(Canvas& c, const Theme& t);
+    void PaintHoverTip(Canvas& c, const Theme& t);
+    void PaintDragEdgeArrows(Canvas& c, const Theme& t);
     void PaintSpinner(Canvas& c, const Theme& t, float shown);
     void PaintIcon(Canvas& c, const Theme& t, const std::wstring& id, D2D1_RECT_F r); // an app's icon, a quiet square until read
     void PaintFolder(Canvas& c, const Theme& t, const std::vector<CatalogApp>& apps, D2D1_RECT_F r);
@@ -73,7 +87,16 @@ private:
     std::wstring FolderTitle(std::wstring_view id) const;
     static bool IsCustomFolder(std::wstring_view id) { return id.starts_with(L"folder:"); }
     bool Hidden(const std::wstring& id) const;
+    void BuildStartFolderMap();
+    std::wstring_view StartFolderFor(const std::wstring& id) const;
+    const LaunchpadCategory* ActiveCategory() const;
+    LaunchpadCategory* ActiveCategoryMutable();
+    std::vector<std::wstring>& ActiveOrder();
+    std::vector<LaunchpadFolder>& ActiveFolders();
+    void SaveLayout(bool categoryMutation);
     void Split(); // tiles_, customFolders_, microsoft_ and system_ from apps_
+    void SplitCustomFolders(const std::map<std::wstring, const CatalogApp*>& byId, const std::vector<LaunchpadFolder>& folders,
+                            std::set<std::wstring>& grouped);
     void ShowFolder(const std::wstring& id);
     std::vector<std::wstring> PageIconIds(int page) const;
     void UpdatePageTargets(bool prioritize);
@@ -98,19 +121,46 @@ private:
     void AppMenu(POINT pt); // a right click
     void OpenFolderMenu(const std::wstring& folderId, POINT screen);
     void OpenBackgroundMenu(POINT screen);
+    void RestoreFocusAfterMenu();
     void Wheel(int delta);
     int HitAt(POINT pt) const;
     void SetPage(int page);
     void Launch(int index);
     bool ImeMessage(UINT m, WPARAM w, LPARAM l, LRESULT& result);
+
+    // Categories UI & management (launchpad_categories_ui.cpp).
+    std::wstring CategoryTitle(const LaunchpadCategory& cat) const;
+    void ShowCategory(const std::wstring& id);
+    void PaintCategoryBar(Canvas& c, const Theme& t, float shown);
+    void PaintOneCategoryPill(Canvas& c, const Theme& t, D2D1_RECT_F pill, D2D1_RECT_F barClip, const std::wstring& label, int hitId, int catIndex, bool active,
+                              bool editing, float shown);
+    void PaintNewCategoryPill(Canvas& c, const Theme& t, D2D1_RECT_F editRect, D2D1_RECT_F barClip, float shown);
+    void PaintAddCategoryButton(Canvas& c, const Theme& t, D2D1_RECT_F addRect, D2D1_RECT_F barClip);
+    void OpenCategoryMenu(int catIndex, POINT screen);
+    void StartCategoryEdit(InlineEdit mode, const std::wstring& catId);
+    void FinishInlineEdit(bool commit);
+    void MoveCategory(int index, int delta);
+    void DeleteCategory(int index);
+    void ResetDefaultCategories();
+    void AddAppToCategory(const std::wstring& catId, const std::wstring& appId);
+    void RemoveAppFromCategory(const std::wstring& catId, const std::wstring& appId);
+    bool ScrollCategories(int delta);
+    int EditCategoryHitId() const;
+
     // Arranging & custom folders (launchpad_drag.cpp).
     bool Arranging() const { return query_.empty() && (openFolder_.empty() || IsCustomFolder(openFolder_)); }
     std::vector<int> DragOrder() const;
     void Lift();
     void MoveLifted(POINT pt);
     void UpdateDragTarget();
+    bool UpdateCategoryDragHover();
+    void UpdateDragEdge(double now);
     void DragTick();
     void DropLifted();
+    void DropIntoCategory(int catTarget, const std::wstring& movedId);
+    void MergeDroppedTile(int mergeIdx, bool fromFolder, const std::wstring& folderId, const std::wstring& movedId);
+    void DropIntoActiveFolder(const std::vector<int>& order, const std::wstring& folderId, const std::wstring& movedId, D2D1_POINT_2F dropAt);
+    void DropIntoRootOrder(const std::vector<int>& order, bool fromFolder, const std::wstring& folderId, const std::wstring& movedId, D2D1_POINT_2F dropAt);
     void HideApp(const CatalogApp& app);
     void RestoreApp(const std::wstring& id);
     void RestoreAllHidden();
@@ -143,10 +193,17 @@ private:
     std::vector<CatalogApp> tiles_, microsoft_, system_; // root tiles, Microsoft folder, system folder
     std::map<std::wstring, std::vector<CatalogApp>> customFolders_;
     std::map<std::wstring, std::wstring> customFolderNames_;
+    std::unordered_map<std::wstring, std::wstring> appStartFolder_;
+    std::wstring activeCategory_ = kAllCategoryId;
     std::wstring openFolder_;
-    bool namingFolder_ = false;
+    InlineEdit inlineEdit_ = InlineEdit::None;
+    std::wstring editCatId_;
     std::wstring nameDraft_;
-    D2D1_RECT_F folderTitleRect_{};
+    D2D1_RECT_F folderTitleRect_{}, catBarRect_{}, catEditRect_{};
+    std::vector<CatPillHit> catDragPills_;
+    float catScrollX_ = 0.f, catMaxScroll_ = 0.f;
+    bool ensureCatVisible_ = false;
+    int catDragHover_ = -1;
     std::wstring query_;
     std::wstring composition_;
     bool searchFocused_ = false;
@@ -156,12 +213,14 @@ private:
     float radius_ = 24;   // the bar's popups' corner
     bool tint_ = false;   // launchpadMaterial tint: a black veil over the glass, light ink
     bool full_ = false;   // launchpadLayout fullscreen
+    bool hideLabels_ = false;
     int iconPx_ = 0;      // the icons' size on the display it opened on
     bool loading_ = false;  // icons still being read: a spinner instead of the apps
     double revealedMs_ = 0; // when the apps began to settle in
+    double gridRevealMs_ = 0; // when a category switch began to settle in
     int page_ = 0;
     float pageShown_ = 0, pageSpeed_ = 0; // the page on screen (fractional while it glides), pages/s
-    int sel_ = -1, hover_ = -1, pressed_ = -1;
+    int sel_ = -1, hover_ = -1, hoverHit_ = kGlass, pressed_ = -1;
     // A press: on a tile (moved, it lifts) or the glass (dragged sideways past a few DIP, it turns the pages).
     bool down_ = false, dragging_ = false;
     POINT downPt_{};
@@ -181,6 +240,8 @@ private:
     std::vector<std::wstring> pageIconIds_;
     std::vector<Hit> hits_;
     std::vector<std::pair<std::wstring, int>> visibleIcons_, askedIcons_;
+    std::wstring tipText_;
+    D2D1_RECT_F tipRect_{};
     std::map<int, motion::Follow> hoverAnim_;
     int lifted_ = -1; // index inside liftedFromFolder_ ? *FolderApps(dragFolderId_) : tiles_
     bool liftedFromFolder_ = false, dragInFolder_ = false;

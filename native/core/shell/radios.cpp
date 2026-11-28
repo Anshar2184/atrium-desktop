@@ -1,6 +1,7 @@
 #include "shell/radios.h"
 
 #include "log.h"
+#include "shell/wifi.h"
 
 #include <wbemidl.h>
 
@@ -54,6 +55,8 @@ RadioState QueryRadios()
     } catch (const winrt::hresult_error& error) {
         Log(L"radios: reading the radios failed (0x%08X)", unsigned(error.code()));
     }
+    if (!s.wifiPresent)
+        QueryWifiRadioState(s.wifiPresent, s.wifiOn);
     return s;
 }
 
@@ -70,7 +73,17 @@ bool SetRadio(bool bluetooth, bool on)
         }
     } catch (const winrt::hresult_error& error) {
         Log(L"radios: switching the radio failed (0x%08X)", unsigned(error.code()));
+        if (!bluetooth && SetWifiRadioState(on)) {
+            Log(L"radios: Wi-Fi %s via WLAN fallback", on ? L"on" : L"off");
+            return true;
+        }
         return false;
+    }
+    if (!bluetooth && (!allowed || !ok)) {
+        if (SetWifiRadioState(on)) {
+            Log(L"radios: Wi-Fi %s via WLAN fallback", on ? L"on" : L"off");
+            return true;
+        }
     }
     if (!allowed) {
         Log(L"radios: access to the radios was refused");

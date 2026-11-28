@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <string>
 #include <string_view>
 
 namespace atrium {
@@ -13,7 +14,11 @@ namespace atrium {
 class Notifications;
 class TaskModel;
 class TrayModel;
+struct TrayIcon;
 class WeChatSource;
+
+std::wstring ExtractPackageFamilyName(std::wstring_view aumidOrWindowsAppsExe);
+bool TrayIconMatchesNotice(const TrayIcon& icon, const Notice& n);
 
 enum class NoticeAppRoute { OpenSystemNotificationCenter, ActivateTitleWindow, WeChatOpenChat, ClickTrayIcon, ShowAppWindow, ActivateAumid, ShellOpen };
 

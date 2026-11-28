@@ -132,6 +132,7 @@ private:
     void PaintWifi(Canvas& c, const Theme& t, D2D1_RECT_F card);
     void PaintWifiRow(Canvas& c, const Theme& t, const WifiNetwork& n, int idx, float w, float y);
     void PaintWifiEmpty(Canvas& c, const Theme& t, float w, float& y);
+    void PaintWifiLocationPrompt(Canvas& c, const Theme& t, float w, float& y);
     void PaintBluetooth(Canvas& c, const Theme& t, D2D1_RECT_F card);
     void PaintSound(Canvas& c, const Theme& t, D2D1_RECT_F card);
     void PaintSoundOutputRow(Canvas& c, const Theme& t, const AudioOutput& o, int idx, float w, float y);
@@ -279,6 +280,7 @@ private:
     bool CanSetBrightness() const { return brightness_ >= 0; }
     std::vector<WifiNetwork> networks_;
     WifiListStatus wifiStatus_ = WifiListStatus::Ok;
+    bool wifiListAccessDenied_ = false;
     bool scanning_ = false, scanned_ = false;
     unsigned scanGen_ = 0, acceptedGen_ = 0;
     bool scanBusy_ = false, scanPending_ = false, scanRescan_ = false;

@@ -387,11 +387,15 @@ void ControlCenter::PaintWifi(Canvas& c, const Theme& t, D2D1_RECT_F card)
     const bool on = !radiosRead_ || radios_.wifiOn;
     if (!on || networks_.empty())
         PaintWifiEmpty(c, t, w, y);
-    const int maxRows = std::clamp(int((card.bottom - y - kFooter - 6) / kRowH), 1, kMaxRows);
+    const bool showLocPrompt = on && scanned_ && wifiListAccessDenied_ && !networks_.empty();
+    const int maxAvail = std::clamp(int((card.bottom - y - kFooter - 6) / kRowH), 1, kMaxRows);
+    const int maxRows = showLocPrompt ? std::max(0, maxAvail - 2) : maxAvail;
     for (int i = 0; on && i < maxRows && i < int(networks_.size()); ++i) {
         PaintWifiRow(c, t, networks_[size_t(i)], i, w, y);
         y += kRowH;
     }
+    if (showLocPrompt)
+        PaintWifiLocationPrompt(c, t, w, y);
     c.Line(kPad + 4, y + 2, w - kPad - 4, y + 2, t.divider);
     Link(c, t, L"netsettings", Tr(L"Network & Internet settings"), kPad - 4, w / 2 + 20, y, 0);
     Link(c, t, L"netlist", Tr(L"More Wi-Fi networks"), w / 2 + 28, w - kPad + 4, y, 2);

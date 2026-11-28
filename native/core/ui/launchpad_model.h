@@ -33,10 +33,31 @@ struct LaunchpadSlice {
     size_t end = 0;
 };
 
+struct DragEdgeHint {
+    bool showLeft = false;
+    bool showRight = false;
+    int activeEdge = 0;
+    float progress = 0.0f;
+};
+
+inline DragEdgeHint ComputeDragEdgeHint(bool lifting, bool arranging, int page, int pages, int dragEdge, double elapsedMs, unsigned int edgeMs)
+{
+    DragEdgeHint hint;
+    if (!lifting || !arranging || pages <= 1)
+        return hint;
+    hint.showLeft = page > 0;
+    hint.showRight = page + 1 < pages;
+    if ((dragEdge < 0 && hint.showLeft) || (dragEdge > 0 && hint.showRight)) {
+        hint.activeEdge = dragEdge < 0 ? -1 : 1;
+        hint.progress = edgeMs > 0 ? std::clamp(static_cast<float>(elapsedMs / static_cast<double>(edgeMs)), 0.0f, 1.0f) : 1.0f;
+    }
+    return hint;
+}
+
 // fullscreen: the whole screen, as macOS's: seven by five, larger icons, room for the bar below.
 inline LaunchpadGrid ComputeLaunchpadGrid(float widthDip, float heightDip, bool fullscreen = false)
 {
-    const float kTopReserve = fullscreen ? 120.0f : 96.0f;
+    const float kTopReserve = fullscreen ? 154.0f : 126.0f;
     const float kBottomReserve = fullscreen ? 140.0f : 64.0f;
     const float kMaxCellW = fullscreen ? 240.0f : 168.0f;
     const float kMaxCellH = fullscreen ? 184.0f : 144.0f;

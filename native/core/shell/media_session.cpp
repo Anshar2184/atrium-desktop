@@ -743,7 +743,7 @@ private:
             const bool hasActivePlayingSession = lastPosted_.active && lastPosted_.state == MediaPlaybackState::Playing;
             const bool wantSample = hasActivePlayingSession && samplingActive_.load(std::memory_order_acquire);
             if (wantSample || lastPeakPlaying_) {
-                const float peak = wantSample ? meter_.Sample(lastPosted_.appId) : 0.0f;
+                const float peak = wantSample ? meter_.Sample(lastPosted_.appId) : (meter_.ResetSilence(), 0.0f);
                 lastPeakPlaying_ = wantSample;
                 if (onPeak_)
                     onPeak_(peak, wantSample);

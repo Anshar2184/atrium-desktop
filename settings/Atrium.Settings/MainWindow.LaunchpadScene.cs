@@ -75,7 +75,9 @@ public sealed partial class MainWindow
 
         protected override bool IsOpen => M.CurrentSettings.ShowLaunchpad;
         protected override Size PopupSize => new(CW, CH);
-        protected override Vector2 Anchor => new((float)(Bar!.LaunchX >= 0 ? Bar.LaunchX + Bar.P / 2 : Bar.StartX + Bar.P / 2), (float)PopupBottom);
+        protected override Vector2 Anchor => new(
+            (float)(Bar!.LaunchX >= 0 ? Bar.LaunchX + Bar.P / 2 : Bar.StartX >= 0 ? Bar.StartX + Bar.P / 2 : Bar.BarX + Bar.P / 2),
+            (float)PopupBottom);
         private bool Tint => M.CurrentSettings.LaunchpadMaterial == "tint";
         private bool Full => M.CurrentSettings.LaunchpadLayout == "fullscreen";
         protected override void Ink(int piece, bool dark) => _ink.Set((_glassDark = dark) && !Tint);
@@ -106,16 +108,21 @@ public sealed partial class MainWindow
             Box(_hint, (CW - SearchW) / 2 + 34, SearchTop, SearchW - 48, SearchH);
             // The apps settle from a little larger as the window fades in.
             double e = _opened == double.MaxValue ? 0 : Motion.EaseOut(Math.Clamp((Now - _opened) / OpenMs, 0, 1)), k = 1 + 0.08 * (1 - e);
+            bool hideLabels = M.CurrentSettings.LaunchpadHideLabels;
             for (int i = 0; i < Apps.Length; i++)
             {
                 double x = SideW + i % Cols * CellW, y = GridTop + i / Cols * CellH;
-                double top = y + (CellH - IconPx - 8 - 16) / 2;
+                double top = y + (hideLabels ? (CellH - IconPx) / 2 : (CellH - IconPx - 8 - 16) / 2);
                 Put(_icons[i], x + (CellW - IconPx) / 2, top, IconPx, IconPx);
                 var scale = (ScaleTransform)_icons[i].RenderTransform;
                 scale.ScaleX = scale.ScaleY = k;
                 _icons[i].Opacity = e;
-                Box(_names[i], x + 4, top + IconPx + 8, CellW - 8, 16);
-                _names[i].Opacity = e;
+                _names[i].Visibility = hideLabels ? Visibility.Collapsed : Visibility.Visible;
+                if (!hideLabels)
+                {
+                    Box(_names[i], x + 4, top + IconPx + 8, CellW - 8, 16);
+                    _names[i].Opacity = e;
+                }
             }
             // Three pages, the first shown.
             for (int i = 0; i < _dots.Length; i++)

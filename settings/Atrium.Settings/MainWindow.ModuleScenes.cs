@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         // large icons): the bar stays put and the menu grows or shrinks beside it. A larger menu is
         // drawn smaller as a whole (MenuScale) to stay in the stage.
         protected override Size PopupSize => new(Panel(2, 2).Width, Panel(2, 2).Height + Gap + BarHeight);
-        protected override Vector2 Anchor => new((float)(Bar!.StartX + Bar.P / 2), (float)PopupBottom);
+        protected override Vector2 Anchor => new((float)(Bar!.StartX >= 0 ? Bar.StartX + Bar.P / 2 : Bar.BarX + Bar.P / 2), (float)PopupBottom);
 
         // The menu's own scale (stage DIP per menu DIP): the scene's, less where the panel would not fit.
         private double MenuScale => S * Math.Min(1, Math.Min((W - 32) / Math.Max(1, _pw * S), (PopupBottom - 8) / Math.Max(1, (_mh + Gap + BarHeight) * S)));
@@ -208,6 +208,7 @@ public sealed partial class MainWindow
             int cols = Cols[_size];
             double cw = CellW[_icon], ch = CellH[_icon], ip = IconPx[_icon];
             double gridX = (w - cols * cw) / 2;
+            bool hideLabels = M.CurrentSettings.StartHideLabels;
             for (int i = 0; i < Apps.Length; i++)
             {
                 double hx = gridX + i % cols * cw, hy = GridTop + i / cols * ch;
@@ -220,9 +221,14 @@ public sealed partial class MainWindow
                 double e = Motion.EaseOut((Now - _staged - 12 * Math.Min(i, 18)) / 260);
                 if (e < 1) moving = true;
                 double x = _x[i], y = top + _y[i] + 10 * (1 - e);
-                Put(_icons[i], x + cw / 2 - ip / 2, y + 8, ip, ip);
-                Box(_names[i], x + 2, y + 8 + ip + 4, cw - 4, 38);
-                _icons[i].Opacity = _names[i].Opacity = e;
+                Put(_icons[i], x + cw / 2 - ip / 2, hideLabels ? y + (ch - ip) / 2 : y + 8, ip, ip);
+                _icons[i].Opacity = e;
+                _names[i].Visibility = hideLabels ? Visibility.Collapsed : Visibility.Visible;
+                if (!hideLabels)
+                {
+                    Box(_names[i], x + 2, y + 8 + ip + 4, cw - 4, 38);
+                    _names[i].Opacity = e;
+                }
             }
             _placed = true;
             moving |= ArrangeShelf(w, bh, dt);
