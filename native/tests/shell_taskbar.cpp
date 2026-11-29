@@ -201,6 +201,25 @@ bool TestWebAppAndLauncherMatching()
         return false;
     }
 
+    const std::wstring gvBin = L"C:\\Program Files\\Netease\\GameViewer\\bin\\GameViewer.exe";
+    if (!atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\GameViewerLauncher.exe", gvBin) ||
+        !atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\GameViewer.exe", gvBin) ||
+        !atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\UU_Launcher.exe", gvBin) ||
+        !atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\bin\\GameViewerLauncher.exe", gvBin) ||
+        atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\UU_Launcher.exe",
+                                            L"C:\\Program Files\\Netease\\GameViewer\\bin\\CrashReportHelper.exe") ||
+        atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\bin\\GameViewer.exe",
+                                            L"C:\\Program Files\\Netease\\GameViewer\\bin\\GameViewerLauncher.exe")) {
+        std::fprintf(stderr, "FAIL: shell_taskbar #220 UU Remote launcher matching failed\n");
+        return false;
+    }
+
+    const auto desktopUnpinned = atrium::detail::BuildLaunchPlan(nullptr, {}, L"E:\\ComfyUI-aki-v3\\launcher.exe", L"e:\\comfyui-aki-v3\\launcher.exe");
+    if (!desktopUnpinned || desktopUnpinned->dir != L"E:\\ComfyUI-aki-v3") {
+        std::fprintf(stderr, "FAIL: shell_taskbar #247 unpinned desktop BuildLaunchPlan working dir check failed\n");
+        return false;
+    }
+
     const std::wstring pwaCmd = L"\"C:\\Chrome\\chrome_proxy.exe\" --profile-directory=Default --app-id=hnpfj";
     const auto unpinnedPlan = atrium::detail::BuildLaunchPlan(nullptr, L"Chrome._crx_hnpfj", L"C:\\Chrome\\chrome.exe", L"chrome._crx_hnpfj", pwaCmd);
     if (!unpinnedPlan || unpinnedPlan->file != L"C:\\Chrome\\chrome_proxy.exe" || unpinnedPlan->args != L"--profile-directory=Default --app-id=hnpfj" ||

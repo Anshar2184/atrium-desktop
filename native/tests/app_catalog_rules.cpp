@@ -133,6 +133,37 @@ void TestPinIdentityAndEmbeddedIcons()
     Require(atrium::HasEmbeddedExeIcon(L"%SystemRoot%\\explorer.exe"), "HasEmbeddedExeIcon finds embedded icons in explorer.exe");
 }
 
+void TestLaunchWorkingDirectorySpec()
+{
+    Require(atrium::CatalogParentDir(L"E:\\ComfyUI-aki-v3\\launcher.exe") == L"E:\\ComfyUI-aki-v3",
+            "#247: CatalogParentDir extracts folder from drive exe path");
+    Require(atrium::CatalogParentDir(L"C:\\launcher.exe") == L"C:\\", "#247: CatalogParentDir preserves drive root trailing backslash");
+
+    const atrium::CatalogApp portableExe{L"Launcher", L"E:\\ComfyUI-aki-v3\\launcher.exe", L"", L"E:\\ComfyUI-aki-v3\\launcher.exe", L"--fast"};
+    const atrium::CatalogLaunchSpec exeSpec = atrium::BuildCatalogLaunchSpec(portableExe);
+    Require(exeSpec.isExecutable && exeSpec.target == L"E:\\ComfyUI-aki-v3\\launcher.exe" && exeSpec.parameters == L"--fast" &&
+                exeSpec.workingDirectory == L"E:\\ComfyUI-aki-v3",
+            "#247: AppsFolder portable exe defaults workingDirectory to its containing folder");
+
+    atrium::CatalogApp customDirExe = portableExe;
+    customDirExe.workDir = L"E:\\ComfyUI-aki-v3\\runtime";
+    const atrium::CatalogLaunchSpec customSpec = atrium::BuildCatalogLaunchSpec(customDirExe);
+    Require(customSpec.workingDirectory == L"E:\\ComfyUI-aki-v3\\runtime", "#247: shortcut workDir overrides exe parent directory");
+
+    const atrium::CatalogApp lnkWithWorkDir{L"Portable", L"C:\\Start\\Portable.lnk", L"", L"D:\\Apps\\Tool\\tool.exe", L"", 0, false, false, L"D:\\Apps\\Data"};
+    const atrium::CatalogLaunchSpec lnkSpec = atrium::BuildCatalogLaunchSpec(lnkWithWorkDir);
+    Require(lnkSpec.isShortcut && lnkSpec.workingDirectory == L"D:\\Apps\\Data", "#247: shortcut keeps explicit workDir");
+
+    const atrium::CatalogApp lnkNoWorkDir{L"Portable", L"C:\\Start\\Portable.lnk", L"", L"D:\\Apps\\Tool\\tool.exe", L""};
+    const atrium::CatalogLaunchSpec lnkFallback = atrium::BuildCatalogLaunchSpec(lnkNoWorkDir);
+    Require(lnkFallback.isShortcut && lnkFallback.workingDirectory == L"D:\\Apps\\Tool", "#247: shortcut without explicit workDir falls back to target folder");
+
+    const atrium::CatalogApp packaged{L"Settings", L"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", L"", L"", L""};
+    const atrium::CatalogLaunchSpec pkgSpec = atrium::BuildCatalogLaunchSpec(packaged);
+    Require(!pkgSpec.isShortcut && !pkgSpec.isExecutable && !pkgSpec.isUri && pkgSpec.workingDirectory.empty(),
+            "#247: packaged AUMID app stays AppUserModelId with empty workingDirectory");
+}
+
 } // namespace
 
 int main()
@@ -140,6 +171,7 @@ int main()
     TestWordBoundaryFilters();
     TestStartMenuShortcutMergeAndDedup();
     TestPinIdentityAndEmbeddedIcons();
+    TestLaunchWorkingDirectorySpec();
     if (g_failures > 0)
         return 1;
     std::printf("app catalog rules: all checks passed\n");

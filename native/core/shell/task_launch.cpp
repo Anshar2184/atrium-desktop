@@ -339,7 +339,11 @@ namespace {
 std::wstring ParentDirOf(const std::wstring& path)
 {
     const size_t slash = path.find_last_of(L"\\/");
-    return slash == std::wstring::npos ? std::wstring{} : path.substr(0, slash);
+    if (slash == std::wstring::npos)
+        return {};
+    if (slash == 2 && path.size() > 2 && path[1] == L':')
+        return path.substr(0, 3);
+    return path.substr(0, slash);
 }
 
 std::optional<LaunchPlan> BuildPinnedLaunchPlan(const PinnedApp& pin, const std::wstring& relaunchCommand)
@@ -381,7 +385,7 @@ std::optional<LaunchPlan> BuildLaunchPlan(const PinnedApp* pin, const std::wstri
     }
     const bool packaged = IsPackagedPath(exePath);
     if (!exePath.empty() && !packaged)
-        return LaunchPlan{exePath, {}, {}};
+        return LaunchPlan{exePath, {}, ParentDirOf(exePath)};
     const std::wstring resolvedAumid = !aumid.empty() ? aumid : packaged ? PackagedAumidForExe(exePath) : std::wstring();
     if (!resolvedAumid.empty())
         return LaunchPlan{AppsFolderPath(resolvedAumid), {}, {}};

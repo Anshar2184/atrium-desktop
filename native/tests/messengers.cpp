@@ -319,6 +319,31 @@ void CheckMsixNoticeMatching()
     Require(TrayIconMatchesNotice(hostIcon, hostNotice), "#160: trayHostKey still matches hosted icon");
 }
 
+void CheckWpnWatcherHelpers()
+{
+    Require(IsWpnDatabaseFile(L"wpndatabase.db") && IsWpnDatabaseFile(L"WPNDATABASE.DB-WAL") && IsWpnDatabaseFile(L"sub\\wpndatabase.db-journal"),
+            "#246: IsWpnDatabaseFile recognizes WPN SQLite database files");
+    Require(!IsWpnDatabaseFile(L"wpndatabase.db-shm") && !IsWpnDatabaseFile(L"wpndatabase.db.tmp") && !IsWpnDatabaseFile(L"other.db"),
+            "#246: IsWpnDatabaseFile ignores shm and unrelated files");
+
+    Require(WpnNoOpBackoffMs(0) == kWpnSelfEchoMs && WpnNoOpBackoffMs(1) == 5000 && WpnNoOpBackoffMs(2) == 15000 && WpnNoOpBackoffMs(3) == 45000 &&
+                WpnNoOpBackoffMs(4) == 120000 && WpnNoOpBackoffMs(8) == 120000,
+            "#246: WpnNoOpBackoffMs grows and caps exponential suppression");
+
+    int streak = 0;
+    Require(NextWpnSuppressUntil(1000, true, false, streak) == 6000 && streak == 1, "#246: first no-op dir trigger backs off 5s");
+    Require(NextWpnSuppressUntil(10000, true, false, streak) == 25000 && streak == 2, "#246: second no-op dir trigger backs off 15s");
+    Require(NextWpnSuppressUntil(30000, true, true, streak) == 31500 && streak == 0, "#246: changed poll resets backoff streak and sets 1.5s echo guard");
+    streak = 2;
+    Require(NextWpnSuppressUntil(40000, false, false, streak) == 41500 && streak == 2, "#246: fallback poll preserves dir no-op streak");
+
+    Require(NextWpnWaitMs(1000, true, true, 1200, 500, false) == 200, "#246: pending debounced dir poll waits until due tick");
+    Require(NextWpnWaitMs(1500, true, true, 1200, 500, false) == 0, "#246: overdue pending dir poll runs immediately");
+    Require(NextWpnWaitMs(10000, true, false, 0, 9000, false) == kWpnIdleFallbackMs - 1000, "#246: idle watch uses 5m fallback");
+    Require(NextWpnWaitMs(10000, true, false, 0, 9000, true) == kWpnRecentFallbackMs - 1000, "#246: active-toast watch uses 30s fallback");
+    Require(NextWpnWaitMs(10000, false, false, 0, 9000, false) == kWpnNoWatchPollMs - 1000, "#246: inactive watch uses 5s fallback");
+}
+
 } // namespace
 
 int main()
@@ -389,6 +414,7 @@ int main()
     CheckNoticeRouting();
     CheckToastDiff();
     CheckMsixNoticeMatching();
+    CheckWpnWatcherHelpers();
     if (g_failed)
         return 1;
     std::cout << "messengers: all checks passed\n";

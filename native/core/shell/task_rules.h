@@ -235,6 +235,21 @@ inline std::wstring NormalizePathLower(std::wstring s)
     return Lower(std::move(s));
 }
 
+inline size_t PathComponentCount(std::wstring_view lowerPath)
+{
+    size_t components = 0;
+    for (size_t i = 0; i < lowerPath.size();) {
+        while (i < lowerPath.size() && lowerPath[i] == L'\\')
+            ++i;
+        if (i >= lowerPath.size())
+            break;
+        ++components;
+        while (i < lowerPath.size() && lowerPath[i] != L'\\')
+            ++i;
+    }
+    return components;
+}
+
 inline std::wstring WpsVersionRoot(const std::wstring& lowerPath, const std::wstring& stem)
 {
     if (stem != L"wps" && stem != L"wpsoffice")
@@ -246,17 +261,25 @@ inline std::wstring WpsVersionRoot(const std::wstring& lowerPath, const std::wst
     if (verSlash == std::wstring::npos || verSlash == 0)
         return {};
     const std::wstring root = lowerPath.substr(0, verSlash);
-    size_t components = 0;
-    for (size_t i = 0; i < root.size();) {
-        while (i < root.size() && root[i] == L'\\')
-            ++i;
-        if (i >= root.size())
-            break;
-        ++components;
-        while (i < root.size() && root[i] != L'\\')
-            ++i;
-    }
-    return components >= 2 ? root : std::wstring{};
+    return PathComponentCount(root) >= 2 ? root : std::wstring{};
+}
+
+inline bool IsLauncherWrapperStem(std::wstring_view stem)
+{
+    constexpr std::array<const wchar_t*, 8> kExact = {L"launcher", L"start", L"startup", L"update", L"updater", L"bootstrap", L"boot", L"loader"};
+    if (std::ranges::any_of(kExact, [&](const wchar_t* exact) { return stem == exact; }))
+        return true;
+    constexpr std::array<const wchar_t*, 3> kSuffixes = {L"_launcher", L"-launcher", L"launcher"};
+    return std::ranges::any_of(kSuffixes, [&](const wchar_t* suffix) {
+        const std::wstring_view sv(suffix);
+        return stem.size() > sv.size() + 1 && stem.ends_with(sv);
+    });
+}
+
+inline bool IsAuxiliaryProcessStem(std::wstring_view stem)
+{
+    constexpr std::array<const wchar_t*, 9> kTokens = {L"crash", L"uninst", L"update", L"helper", L"daemon", L"service", L"cloudsvr", L"installer", L"setup"};
+    return std::ranges::any_of(kTokens, [&](const wchar_t* token) { return stem.find(token) != std::wstring_view::npos; });
 }
 
 inline bool PinMatchesSubdirLauncherExe(const std::wstring& pinExePath, const std::wstring& winExePath)
@@ -268,12 +291,22 @@ inline bool PinMatchesSubdirLauncherExe(const std::wstring& pinExePath, const st
     const std::wstring pinStem = FileStem(pinLower);
     const std::wstring winStem = FileStem(winLower);
     const size_t pinSlash = pinLower.find_last_of(L'\\');
-    if (pinSlash != std::wstring::npos) {
+    const size_t winSlash = winLower.find_last_of(L'\\');
+    if (pinSlash != std::wstring::npos && winSlash != std::wstring::npos) {
         const std::wstring pinDir = pinLower.substr(0, pinSlash + 1);
+        const std::wstring winDir = winLower.substr(0, winSlash + 1);
         if (winLower.starts_with(pinDir) && winLower.find(L'\\', pinDir.size()) != std::wstring::npos) {
             if (pinStem == L"ksolaunch" && (winStem == L"wps" || winStem == L"wpsoffice" || winStem == L"et" || winStem == L"wpp" || winStem == L"wpspdf"))
                 return true;
-            if (pinStem.size() >= 4 && winStem.starts_with(pinStem))
+            if ((pinStem.size() >= 4 && winStem.starts_with(pinStem)) || (winStem.size() >= 4 && pinStem.starts_with(winStem)))
+                return true;
+            if (PathComponentCount(pinDir) >= 3 && IsLauncherWrapperStem(pinStem) && !IsAuxiliaryProcessStem(winStem))
+                return true;
+        }
+        if (pinDir == winDir && PathComponentCount(pinDir) >= 3 && winStem.size() >= 4 && pinStem.starts_with(winStem)) {
+            const std::wstring_view suffix(pinStem.data() + winStem.size(), pinStem.size() - winStem.size());
+            constexpr std::array<const wchar_t*, 6> kAllowed = {L"launcher", L"_launcher", L"-launcher", L"start", L"loader", L"updater"};
+            if (std::ranges::any_of(kAllowed, [&](const wchar_t* allowed) { return suffix == allowed; }))
                 return true;
         }
     }

@@ -150,8 +150,8 @@ std::wstring LauncherOf(HANDLE process, DWORD pid, ULONGLONG created, const std:
     std::wstring dir = Lower(launcher.substr(0, slash + 1)), own = Lower(exePath);
     if (!own.starts_with(dir) || own.find(L'\\', dir.size()) == std::wstring::npos)
         return {}; // not in a folder below the launcher's
-    std::wstring stem = Lower(FileStem(launcher));
-    if (stem.size() < 4 || !Lower(FileStem(exePath)).starts_with(stem))
+    const std::wstring stem = Lower(FileStem(launcher)), ownStem = Lower(FileStem(exePath));
+    if ((stem.size() < 4 || !ownStem.starts_with(stem)) && (ownStem.size() < 4 || !stem.starts_with(ownStem)))
         return {};
     return launcher;
 }

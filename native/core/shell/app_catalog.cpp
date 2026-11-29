@@ -406,12 +406,17 @@ void AppCatalog::Worker()
 
 bool AppCatalog::Launch(const CatalogApp& app)
 {
+    const CatalogLaunchSpec spec = BuildCatalogLaunchSpec(app);
     LaunchRequest req;
-    req.target = ShellTarget(app.id);
-    if (IsPath(app.id))
-        req.kind = Fold(app.id).ends_with(L".lnk") ? LaunchTargetKind::Shortcut : LaunchTargetKind::Executable;
-    else if (app.id.starts_with(L"::{"))
+    req.target = spec.target;
+    req.parameters = spec.parameters;
+    req.workingDirectory = spec.workingDirectory;
+    if (spec.isShortcut)
+        req.kind = LaunchTargetKind::Shortcut;
+    else if (spec.isUri)
         req.kind = LaunchTargetKind::Uri;
+    else if (spec.isExecutable)
+        req.kind = LaunchTargetKind::Executable;
     else
         req.kind = LaunchTargetKind::AppUserModelId;
     req.privilege = LaunchPrivilege::ShellDefault;
@@ -436,11 +441,12 @@ std::wstring AppCatalog::FileLocation(const CatalogApp& app)
 bool AppCatalog::LaunchAsAdmin(const CatalogApp& app)
 {
     // The shortcut keeps its arguments and working folder; without one, the exe with the link's arguments.
-    const bool link = IsPath(app.id) && GetFileAttributesW(app.id.c_str()) != INVALID_FILE_ATTRIBUTES;
-    const std::wstring file = link ? app.id : app.target;
+    const bool link = IsPath(app.id) && Fold(app.id).ends_with(L".lnk") && GetFileAttributesW(app.id.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const std::wstring file = link ? app.id : (!app.target.empty() ? app.target : (IsPath(app.id) ? app.id : std::wstring()));
     if (file.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
         return false;
-    const std::wstring dir = link ? std::wstring() : file.substr(0, file.find_last_of(L"\\/"));
+    const std::wstring dir =
+        !app.workDir.empty() ? app.workDir : (link ? (IsPath(app.target) ? CatalogParentDir(app.target) : std::wstring()) : CatalogParentDir(file));
     LaunchRequest req;
     req.target = file;
     req.parameters = link ? std::wstring() : app.args;
