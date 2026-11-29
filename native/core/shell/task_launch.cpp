@@ -5,6 +5,7 @@
 #include "shell/task_rules.h"
 
 #include "log.h"
+#include "win32_path.h"
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -336,15 +337,7 @@ bool ProcessRuns(const std::wstring& exe)
 
 namespace {
 
-std::wstring ParentDirOf(const std::wstring& path)
-{
-    const size_t slash = path.find_last_of(L"\\/");
-    if (slash == std::wstring::npos)
-        return {};
-    if (slash == 2 && path.size() > 2 && path[1] == L':')
-        return path.substr(0, 3);
-    return path.substr(0, slash);
-}
+std::wstring ParentDirOf(const std::wstring& path) { return ParentDirectoryPath(path); }
 
 std::optional<LaunchPlan> BuildPinnedLaunchPlan(const PinnedApp& pin, const std::wstring& relaunchCommand)
 {
@@ -402,7 +395,7 @@ bool OpenFilesWithTaskApp(const std::wstring& desktopExe, const std::wstring& au
         for (const auto& f : files)
             args += (args.empty() ? L"" : L" ") + QuoteArg(f);
         Log(L"tasks: opening %zu file(s) with %s", files.size(), desktopExe.c_str());
-        return ExecTaskLaunch(desktopExe, args, {});
+        return ExecTaskLaunch(desktopExe, args, ParentDirectoryPath(desktopExe));
     }
     if (aumid.empty())
         return false;

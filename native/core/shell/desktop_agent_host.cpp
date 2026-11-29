@@ -681,18 +681,10 @@ void DesktopAgentHostApp::PushTraySnapshot()
     msg.type = AgentEventType::TraySnapshot;
     bool deferredBitmap = false;
     if (trayHost_) {
-        msg.snapshot.yielded = trayHost_->Yielded();
-        msg.snapshot.yieldReason = trayHost_->YieldReason();
         const std::vector<HostIcon> icons = trayHost_->Icons();
-        const ULONGLONG now = GetTickCount64();
-        const uint64_t session = evtSession_.load();
-        size_t pixelBudgetUsed = 0;
-        const size_t limit = (std::min)(icons.size(), kMaxAgentTrayIcons);
-        msg.snapshot.icons.reserve(limit);
         std::lock_guard imgLock(imageVersionsMutex_);
-        for (size_t i = 0; i < limit; ++i)
-            msg.snapshot.icons.push_back(
-                BuildAgentTrayIconDto(icons[i], now, session, kSnapshotRawPixelBudget, pixelBudgetUsed, snapshotAckState_, deferredBitmap));
+        msg = BuildAgentTraySnapshotEvent(icons, trayHost_->Yielded(), trayHost_->YieldReason(), GetTickCount64(), evtSession_.load(), kSnapshotRawPixelBudget,
+                                          snapshotAckState_, deferredBitmap);
     }
     QueueEvtPush(std::move(msg), true, deferredBitmap);
 }

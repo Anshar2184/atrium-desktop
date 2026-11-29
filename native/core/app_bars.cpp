@@ -63,7 +63,7 @@ void ApplyImeSettings(const Settings& s)
 
 void ApplyNotificationSources(const Settings& s, bool badgesChanged)
 {
-    const bool toasts = s.notifyListener || s.notifyQQ || s.notifyWeChat || s.notifyFeishu || s.notifyWeCom || s.notifyDingTalk;
+    const bool toasts = s.notifyListener || s.notifyQQ;
     if (s.bar && toasts && !g_app.listener)
         g_app.listener = std::make_unique<NotificationListener>(g_app.host, WM_NOTICE);
     else if (!(s.bar && toasts) && g_app.listener)

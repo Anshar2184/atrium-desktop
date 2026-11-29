@@ -227,6 +227,10 @@ json::JsonObject TrayIconToJson(const AgentTrayIconDto& icon)
     SetNum(obj, L"version", icon.version), SetBool(obj, L"showTip", icon.showTip), SetStr(obj, L"tip", icon.tip), SetStr(obj, L"exe", icon.exe);
     SetNum(obj, L"pid", icon.pid), SetStr(obj, L"imageVersion", std::to_wstring(icon.imageVersion)), SetBool(obj, L"hidden", icon.hidden);
     SetStr(obj, L"added", std::to_wstring(icon.added)), SetBool(obj, L"flashing", icon.flashing);
+    if (!icon.packageFamily.empty())
+        SetStr(obj, L"packageFamily", icon.packageFamily);
+    if (icon.imageIsFallback)
+        SetBool(obj, L"imageIsFallback", true);
     if (icon.width > 0 && icon.height > 0 && !icon.pixels.empty())
         SetNum(obj, L"width", icon.width), SetNum(obj, L"height", icon.height), SetStr(obj, L"pixels", EncodeBase64(icon.pixels));
     return obj;
@@ -240,7 +244,8 @@ bool JsonToTrayIcon(const json::JsonObject& obj, AgentTrayIconDto& out)
         !ReadInt(obj, L"callback", cb) || !ReadInt(obj, L"version", ver) || !ReadBool(obj, L"showTip", out.showTip) ||
         !ReadString(obj, L"tip", out.tip, kMaxAgentPathLength) || !ReadString(obj, L"exe", out.exe, kMaxAgentPathLength) || !ReadInt(obj, L"pid", out.pid) ||
         !ReadUint64(obj, L"imageVersion", out.imageVersion) || !ReadBool(obj, L"hidden", out.hidden) || !ReadUint64(obj, L"added", out.added) ||
-        !ReadBool(obj, L"flashing", out.flashing)) {
+        !ReadBool(obj, L"flashing", out.flashing) || !ReadString(obj, L"packageFamily", out.packageFamily, kMaxAgentPackageFamilyLength, false) ||
+        !ReadBool(obj, L"imageIsFallback", out.imageIsFallback, false)) {
         return false;
     }
     out.uid = static_cast<UINT>(uid), out.callback = static_cast<UINT>(cb), out.version = static_cast<UINT>(ver);

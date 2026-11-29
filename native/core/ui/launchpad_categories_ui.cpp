@@ -19,6 +19,8 @@ constexpr float kSearchH = 34.f;
 constexpr float kPillH = 30.f;
 constexpr float kPillGap = 6.f;
 constexpr float kAddSize = 30.f;
+constexpr double kOpenMs = 300.0;
+constexpr double kCatRevealMs = 200.0;
 
 D2D1_COLOR_F Alpha(D2D1_COLOR_F c, float a) { return D2D1::ColorF(c.r, c.g, c.b, c.a * a); }
 
@@ -139,6 +141,8 @@ void Launchpad::ShowCategory(const std::wstring& id)
     pageSpeed_ = 0.f;
     sel_ = hover_ = pressed_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     hoverAnim_.clear();
     ensureCatVisible_ = true;
     gridRevealMs_ = ClockMs();
@@ -305,6 +309,8 @@ void Launchpad::OpenCategoryMenu(int catIndex, POINT screen)
     menuOpen_ = true;
     hover_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     surface_.Invalidate();
 
     if (catIndex < 0) {
@@ -360,6 +366,10 @@ void Launchpad::StartCategoryEdit(InlineEdit mode, const std::wstring& catId)
     inlineEdit_ = mode;
     editCatId_ = catId;
     searchFocused_ = false;
+    hover_ = -1;
+    hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     composition_.clear();
     if (mode == InlineEdit::NewCategory) {
         nameDraft_.clear();
@@ -522,7 +532,9 @@ void Launchpad::RemoveAppFromCategory(const std::wstring& catId, const std::wstr
 
 void Launchpad::PaintHoverTip(Canvas& c, const Theme& /*t*/)
 {
-    if (tipText_.empty() || lifted_ >= 0 || menuOpen_ || closing_)
+    if (tipText_.empty() || lifted_ >= 0 || menuOpen_ || closing_ || dragging_ || loading_ || inlineEdit_ != InlineEdit::None ||
+        std::fabs(pageShown_ - float(page_)) > 0.01f || OpenAmount(c.now) < 1.f || (revealedMs_ > openedMs_ && (c.now - revealedMs_) < kOpenMs) ||
+        (gridRevealMs_ > 0 && (c.now - gridRevealMs_) < kCatRevealMs))
         return;
     constexpr float kTipFontSize = 12.5f;
     const D2D1_RECT_F bounds = D2D1::RectF(12.f, grid_.gridTop, w_ - 12.f, h_ - 12.f);

@@ -28,7 +28,7 @@
 namespace atrium {
 
 inline constexpr DWORD kWpnDebounceMs = 200;
-inline constexpr ULONGLONG kWpnSelfEchoMs = 1500;
+inline constexpr ULONGLONG kWpnSelfEchoMs = 400;
 inline constexpr ULONGLONG kWpnIdleFallbackMs = 300000;
 inline constexpr ULONGLONG kWpnRecentFallbackMs = 30000;
 inline constexpr ULONGLONG kWpnNoWatchPollMs = 5000;
@@ -67,7 +67,7 @@ inline ULONGLONG WpnNoOpBackoffMs(int noOpStreak)
     return 120000;
 }
 
-inline ULONGLONG NextWpnSuppressUntil(ULONGLONG afterPollTick, bool triggeredByDir, bool changed, int& noOpStreak)
+inline ULONGLONG NextWpnSuppressUntil(ULONGLONG afterPollTick, ULONGLONG oldSuppressUntil, bool triggeredByDir, bool changed, int& noOpStreak)
 {
     if (changed) {
         noOpStreak = 0;
@@ -77,7 +77,59 @@ inline ULONGLONG NextWpnSuppressUntil(ULONGLONG afterPollTick, bool triggeredByD
         ++noOpStreak;
         return afterPollTick + WpnNoOpBackoffMs(noOpStreak);
     }
-    return afterPollTick + kWpnSelfEchoMs;
+    if (afterPollTick >= oldSuppressUntil)
+        noOpStreak = 0;
+    return std::max(oldSuppressUntil, afterPollTick + kWpnSelfEchoMs);
+}
+
+struct WpnWatchErrorAction {
+    bool keepPending = false;
+    bool reissue = false;
+    bool close = false;
+    bool rescanNeeded = false;
+};
+
+inline WpnWatchErrorAction ClassifyWpnWatchError(DWORD err)
+{
+    if (err == ERROR_IO_INCOMPLETE)
+        return {.keepPending = true};
+    if (err == ERROR_NOTIFY_ENUM_DIR)
+        return {.reissue = true, .rescanNeeded = true};
+    return {.close = true};
+}
+
+struct WpnWatchConsumeResult {
+    bool dbChanged = false;
+    bool rescanNeeded = false;
+};
+
+inline WpnWatchConsumeResult ClassifyWpnWatchCompletion(DWORD bytes, bool dbChanged)
+{
+    if (bytes == 0)
+        return {.dbChanged = false, .rescanNeeded = true};
+    return {.dbChanged = dbChanged, .rescanNeeded = false};
+}
+
+struct WpnPendingDirState {
+    bool hasPendingDirPoll = false;
+    bool pendingRescan = false;
+    ULONGLONG pendingPollAt = 0;
+};
+
+inline void ApplyWpnWatchConsume(WpnPendingDirState& state, WpnWatchConsumeResult consume, ULONGLONG nowTick, ULONGLONG suppressDirUntil)
+{
+    if (consume.rescanNeeded) {
+        if (!state.pendingRescan) {
+            state.pendingRescan = true;
+            state.hasPendingDirPoll = true;
+            state.pendingPollAt = nowTick + kWpnDebounceMs;
+        }
+        return;
+    }
+    if (consume.dbChanged && nowTick >= suppressDirUntil && !state.hasPendingDirPoll) {
+        state.hasPendingDirPoll = true;
+        state.pendingPollAt = nowTick + kWpnDebounceMs;
+    }
 }
 
 inline DWORD NextWpnWaitMs(ULONGLONG nowTick, bool watchActive, bool hasPendingDirPoll, ULONGLONG pendingPollAt, ULONGLONG lastPollAt, bool hasActiveToast)

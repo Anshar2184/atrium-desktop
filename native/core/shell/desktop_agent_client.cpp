@@ -26,7 +26,8 @@ HostIcon ConvertDtoToHostIcon(const AgentTrayIconDto& dto, const std::shared_ptr
     HostIcon icon;
     icon.key = dto.key, icon.hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(dto.hwnd)), icon.uid = dto.uid;
     icon.callback = dto.callback, icon.version = dto.version, icon.showTip = dto.showTip, icon.tip = dto.tip;
-    icon.exe = dto.exe, icon.pid = dto.pid, icon.imageVersion = dto.imageVersion, icon.hidden = dto.hidden, icon.added = dto.added;
+    icon.exe = dto.exe, icon.packageFamily = dto.packageFamily, icon.pid = dto.pid, icon.imageVersion = dto.imageVersion;
+    icon.hidden = dto.hidden, icon.added = dto.added, icon.imageIsFallback = dto.imageIsFallback;
     if (dto.width > 0 && dto.height > 0 && !dto.pixels.empty())
         icon.image = std::make_shared<const IconImage>(dto.width, dto.height, dto.pixels);
     else if (dto.imageVersion != 0)

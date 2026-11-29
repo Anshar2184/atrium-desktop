@@ -709,27 +709,16 @@ bool TrayModel::OpenExisting(const std::wstring& exe, DWORD preferredPid)
 {
     if (exe.empty())
         return false;
+    std::wstring lowerExe = FoldCase(exe);
     const std::vector<TrayIcon> current = Icons();
-    const TrayIcon* chosen = nullptr;
-    for (const TrayIcon& icon : current) {
-        if (icon.exe.empty() || _wcsicmp(AppExecutable(icon.exe).c_str(), exe.c_str()) != 0)
-            continue;
-        if (!chosen || (!chosen->flashing && icon.flashing) || (preferredPid && icon.pid == preferredPid)) {
-            chosen = &icon;
-            if (preferredPid && icon.pid == preferredPid)
-                break;
-        }
-    }
-    if (chosen)
+    if (const TrayIcon* chosen = tray_detail::SelectOpenExistingIcon(current, lowerExe, preferredPid))
         return OpenIcon(*chosen);
-    std::wstring lowerExe = exe;
-    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, lowerExe.c_str(), int(lowerExe.size()), lowerExe.data(), int(lowerExe.size()), nullptr, nullptr, 0);
     std::wstring fileName = PathFindFileNameW(lowerExe.c_str());
     if (MessengerOfProgram(fileName) == Messenger::None || !detail::ProcessRuns(exe))
         return false;
     TrayIcon icon;
     icon.exe = std::move(lowerExe);
-    if (const auto it = std::ranges::find_if(current, [&](const TrayIcon& t) { return t.exe == icon.exe; }); it != current.end())
+    if (const auto it = std::ranges::find_if(current, [&](const TrayIcon& t) { return tray_detail::IconMatchesTrustedExe(t, icon.exe); }); it != current.end())
         icon = *it;
     return OpenIcon(icon);
 }

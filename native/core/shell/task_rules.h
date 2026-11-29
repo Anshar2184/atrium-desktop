@@ -282,6 +282,20 @@ inline bool IsAuxiliaryProcessStem(std::wstring_view stem)
     return std::ranges::any_of(kTokens, [&](const wchar_t* token) { return stem.find(token) != std::wstring_view::npos; });
 }
 
+inline bool IsInSubdirectory(std::wstring_view parentExeLower, std::wstring_view childExeLower)
+{
+    const size_t parentSlash = parentExeLower.find_last_of(L'\\');
+    if (parentSlash == std::wstring_view::npos)
+        return false;
+    const std::wstring_view parentDir = parentExeLower.substr(0, parentSlash + 1);
+    return childExeLower.starts_with(parentDir) && childExeLower.find(L'\\', parentDir.size()) != std::wstring_view::npos;
+}
+
+inline bool StemsSharePrefix(std::wstring_view stemA, std::wstring_view stemB, size_t minPrefixLen = 4)
+{
+    return (stemA.size() >= minPrefixLen && stemB.starts_with(stemA)) || (stemB.size() >= minPrefixLen && stemA.starts_with(stemB));
+}
+
 inline bool PinMatchesSubdirLauncherExe(const std::wstring& pinExePath, const std::wstring& winExePath)
 {
     if (pinExePath.empty() || winExePath.empty())
@@ -293,12 +307,12 @@ inline bool PinMatchesSubdirLauncherExe(const std::wstring& pinExePath, const st
     const size_t pinSlash = pinLower.find_last_of(L'\\');
     const size_t winSlash = winLower.find_last_of(L'\\');
     if (pinSlash != std::wstring::npos && winSlash != std::wstring::npos) {
-        const std::wstring pinDir = pinLower.substr(0, pinSlash + 1);
-        const std::wstring winDir = winLower.substr(0, winSlash + 1);
-        if (winLower.starts_with(pinDir) && winLower.find(L'\\', pinDir.size()) != std::wstring::npos) {
+        const std::wstring_view pinDir(pinLower.data(), pinSlash + 1);
+        const std::wstring_view winDir(winLower.data(), winSlash + 1);
+        if (IsInSubdirectory(pinLower, winLower)) {
             if (pinStem == L"ksolaunch" && (winStem == L"wps" || winStem == L"wpsoffice" || winStem == L"et" || winStem == L"wpp" || winStem == L"wpspdf"))
                 return true;
-            if ((pinStem.size() >= 4 && winStem.starts_with(pinStem)) || (winStem.size() >= 4 && pinStem.starts_with(winStem)))
+            if (StemsSharePrefix(pinStem, winStem))
                 return true;
             if (PathComponentCount(pinDir) >= 3 && IsLauncherWrapperStem(pinStem) && !IsAuxiliaryProcessStem(winStem))
                 return true;

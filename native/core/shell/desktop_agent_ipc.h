@@ -27,6 +27,7 @@ inline constexpr size_t kMaxAgentTrayIcons = 128;
 inline constexpr int kMaxAgentIconDimension = 256;
 inline constexpr size_t kMaxAgentDropPaths = 64;
 inline constexpr size_t kMaxAgentPathLength = 4096;
+inline constexpr size_t kMaxAgentPackageFamilyLength = 256;
 inline constexpr size_t kMaxAgentDropBars = 64;
 
 inline std::wstring DesktopAgentCommandPipeName(DWORD sessionId, DWORD corePid, uint64_t generation)
@@ -99,6 +100,8 @@ struct AgentTrayIconDto {
     int width = 0;
     int height = 0;
     std::vector<uint8_t> pixels;
+    std::wstring packageFamily;
+    bool imageIsFallback = false;
 };
 
 struct AgentTraySnapshot {
@@ -153,7 +156,8 @@ struct AgentEventReply {
 
 inline bool IsValidAgentTrayIconDto(const AgentTrayIconDto& icon)
 {
-    if (icon.key.empty() || icon.key.size() > kMaxAgentPathLength || icon.tip.size() > kMaxAgentPathLength || icon.exe.size() > kMaxAgentPathLength)
+    if (icon.key.empty() || icon.key.size() > kMaxAgentPathLength || icon.tip.size() > kMaxAgentPathLength || icon.exe.size() > kMaxAgentPathLength ||
+        icon.packageFamily.size() > kMaxAgentPackageFamilyLength)
         return false;
     if (icon.width == 0 && icon.height == 0)
         return icon.pixels.empty();
@@ -332,8 +336,12 @@ inline AgentTrayIconDto BuildAgentTrayIconDto(const HostIcon& src, ULONGLONG now
     AgentTrayIconDto dto;
     dto.key = src.key, dto.hwnd = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(src.hwnd));
     dto.uid = src.uid, dto.callback = src.callback, dto.version = src.version, dto.showTip = src.showTip;
-    dto.tip = src.tip, dto.exe = src.exe, dto.pid = src.pid, dto.imageVersion = src.imageVersion;
+    dto.tip = (src.tip.size() <= kMaxAgentPathLength) ? src.tip : std::wstring{};
+    dto.exe = (src.exe.size() <= kMaxAgentPathLength) ? src.exe : std::wstring{};
+    dto.pid = src.pid, dto.imageVersion = src.imageVersion;
     dto.hidden = src.hidden, dto.added = src.added, dto.flashing = src.flash.until > nowMs;
+    dto.packageFamily = (src.packageFamily.size() <= kMaxAgentPackageFamilyLength) ? src.packageFamily : std::wstring{};
+    dto.imageIsFallback = src.imageIsFallback;
     if (src.image && !src.image->Empty() && src.imageVersion != 0) {
         const size_t byteSize = src.image->ByteSize();
         const bool dimsOk = src.image->width > 0 && src.image->height > 0 && src.image->width <= kMaxAgentIconDimension &&
@@ -353,6 +361,83 @@ inline AgentTrayIconDto BuildAgentTrayIconDto(const HostIcon& src, ULONGLONG now
         dto.imageVersion = 0;
     }
     return dto;
+}
+
+inline size_t CountAgentSnapshotBitmaps(const AgentTraySnapshot& snapshot)
+{
+    return static_cast<size_t>(std::ranges::count_if(snapshot.icons, [](const AgentTrayIconDto& ic) { return !ic.pixels.empty(); }));
+}
+
+inline size_t ShedAgentSnapshotBitmaps(AgentTraySnapshot& snapshot, size_t excess, size_t& pixCount, bool& deferredBitmapOut)
+{
+    size_t shed = 0;
+    for (AgentTrayIconDto& icon : std::views::reverse(snapshot.icons)) {
+        if (shed >= excess || pixCount <= 1)
+            break;
+        if (icon.pixels.empty())
+            continue;
+        shed += ((icon.pixels.size() + 2) / 3) * 4;
+        icon.width = 0, icon.height = 0, icon.pixels.clear();
+        deferredBitmapOut = true, --pixCount;
+    }
+    return shed;
+}
+
+inline bool TrimOneAgentSnapshotMetadata(AgentTraySnapshot& snapshot, size_t pixCount, bool& deferredBitmapOut)
+{
+    for (auto field : {&AgentTrayIconDto::tip, &AgentTrayIconDto::exe, &AgentTrayIconDto::packageFamily}) {
+        for (AgentTrayIconDto& icon : std::views::reverse(snapshot.icons)) {
+            if (auto& value = icon.*field; !value.empty()) {
+                value.clear();
+                if (pixCount > 0)
+                    deferredBitmapOut = true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+inline void StripLastAgentSnapshotBitmap(AgentTraySnapshot& snapshot, bool& deferredBitmapOut)
+{
+    for (AgentTrayIconDto& icon : std::views::reverse(snapshot.icons)) {
+        if (!icon.pixels.empty()) {
+            icon.width = 0, icon.height = 0, icon.pixels.clear();
+            deferredBitmapOut = true;
+            return;
+        }
+    }
+}
+
+inline AgentEventMessage BuildAgentTraySnapshotEvent(const std::vector<HostIcon>& icons, bool yielded, TrayHostYieldReason yieldReason, ULONGLONG nowMs,
+                                                     uint64_t evtSession, size_t rawPixelBudget, TraySnapshotAckState& ackState, bool& deferredBitmapOut,
+                                                     size_t maxMessageBytes = kMaxAgentMessageBytes)
+{
+    AgentEventMessage msg;
+    msg.type = AgentEventType::TraySnapshot, msg.snapshot.yielded = yielded, msg.snapshot.yieldReason = yieldReason;
+    deferredBitmapOut = false;
+    size_t pixelBudgetUsed = 0;
+    msg.snapshot.icons.reserve((std::min)(icons.size(), kMaxAgentTrayIcons));
+    for (const HostIcon& src : icons) {
+        if (msg.snapshot.icons.size() >= kMaxAgentTrayIcons)
+            break;
+        if (!src.key.empty() && src.key.size() <= kMaxAgentPathLength)
+            msg.snapshot.icons.push_back(BuildAgentTrayIconDto(src, nowMs, evtSession, rawPixelBudget, pixelBudgetUsed, ackState, deferredBitmapOut));
+    }
+    for (std::string payload = SerializeAgentEvent(msg); payload.size() > maxMessageBytes; payload = SerializeAgentEvent(msg)) {
+        size_t pixCount = CountAgentSnapshotBitmaps(msg.snapshot);
+        if (pixCount > 1 && ShedAgentSnapshotBitmaps(msg.snapshot, payload.size() - maxMessageBytes, pixCount, deferredBitmapOut) > 0)
+            continue;
+        if (TrimOneAgentSnapshotMetadata(msg.snapshot, pixCount, deferredBitmapOut))
+            continue;
+        if (pixCount > 0)
+            StripLastAgentSnapshotBitmap(msg.snapshot, deferredBitmapOut);
+        else if (!msg.snapshot.icons.empty())
+            msg.snapshot.icons.pop_back();
+        else
+            break;
+    }
+    return msg;
 }
 
 HANDLE CreateSameUserNamedPipeServer(const std::wstring& pipeName, DWORD bufferSize = 64 * 1024);

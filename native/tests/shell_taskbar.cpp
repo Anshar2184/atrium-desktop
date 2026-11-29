@@ -201,6 +201,23 @@ bool TestWebAppAndLauncherMatching()
         return false;
     }
 
+    if (!atrium::IsInSubdirectory(L"c:\\apps\\netdisk\\baidunetdisk.exe", L"c:\\apps\\netdisk\\module\\browserengine\\baidunetdiskunite.exe") ||
+        !atrium::IsInSubdirectory(L"c:\\program files\\netease\\gameviewer\\gameviewerlauncher.exe",
+                                  L"c:\\program files\\netease\\gameviewer\\bin\\gameviewer.exe") ||
+        atrium::IsInSubdirectory(L"c:\\apps\\foo\\foo.exe", L"c:\\apps\\foo\\bar.exe") ||
+        atrium::IsInSubdirectory(L"c:\\apps\\foo\\foo.exe", L"c:\\apps\\foobar\\sub\\foo.exe") ||
+        atrium::IsInSubdirectory(L"c:\\apps\\foo\\sub\\foo.exe", L"c:\\apps\\foo\\foo.exe") ||
+        atrium::IsInSubdirectory(L"foo.exe", L"c:\\apps\\foo\\foo.exe")) {
+        std::fprintf(stderr, "FAIL: shell_taskbar IsInSubdirectory check failed\n");
+        return false;
+    }
+    if (!atrium::StemsSharePrefix(L"baidunetdisk", L"baidunetdiskunite") || !atrium::StemsSharePrefix(L"gameviewerlauncher", L"gameviewer") ||
+        atrium::StemsSharePrefix(L"app", L"apphelper") || atrium::StemsSharePrefix(L"steam", L"eldenring") || atrium::StemsSharePrefix(L"steam", L"launcher") ||
+        atrium::StemsSharePrefix(L"epicgameslauncher", L"fortniteclient-win64-shipping") || atrium::StemsSharePrefix(L"uu_launcher", L"gameviewer")) {
+        std::fprintf(stderr, "FAIL: shell_taskbar StemsSharePrefix check failed\n");
+        return false;
+    }
+
     const std::wstring gvBin = L"C:\\Program Files\\Netease\\GameViewer\\bin\\GameViewer.exe";
     if (!atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\GameViewerLauncher.exe", gvBin) ||
         !atrium::PinMatchesSubdirLauncherExe(L"C:\\Program Files\\Netease\\GameViewer\\GameViewer.exe", gvBin) ||

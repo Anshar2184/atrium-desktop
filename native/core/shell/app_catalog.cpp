@@ -441,27 +441,25 @@ std::wstring AppCatalog::FileLocation(const CatalogApp& app)
 bool AppCatalog::LaunchAsAdmin(const CatalogApp& app)
 {
     // The shortcut keeps its arguments and working folder; without one, the exe with the link's arguments.
-    const bool link = IsPath(app.id) && Fold(app.id).ends_with(L".lnk") && GetFileAttributesW(app.id.c_str()) != INVALID_FILE_ATTRIBUTES;
-    const std::wstring file = link ? app.id : (!app.target.empty() ? app.target : (IsPath(app.id) ? app.id : std::wstring()));
-    if (file.empty() || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
+    const bool linkExists = IsPath(app.id) && Fold(app.id).ends_with(L".lnk") && GetFileAttributesW(app.id.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const CatalogLaunchSpec spec = BuildCatalogAdminLaunchSpec(app, linkExists);
+    if (spec.target.empty() || GetFileAttributesW(spec.target.c_str()) == INVALID_FILE_ATTRIBUTES)
         return false;
-    const std::wstring dir =
-        !app.workDir.empty() ? app.workDir : (link ? (IsPath(app.target) ? CatalogParentDir(app.target) : std::wstring()) : CatalogParentDir(file));
     LaunchRequest req;
-    req.target = file;
-    req.parameters = link ? std::wstring() : app.args;
-    req.workingDirectory = dir;
+    req.target = spec.target;
+    req.parameters = spec.parameters;
+    req.workingDirectory = spec.workingDirectory;
     req.verb = L"runas";
-    req.kind = link ? LaunchTargetKind::Shortcut : LaunchTargetKind::Executable;
+    req.kind = spec.isShortcut ? LaunchTargetKind::Shortcut : LaunchTargetKind::Executable;
     req.privilege = LaunchPrivilege::RequestElevation;
 
     const LaunchResult result = ShellLaunch(req);
     if (result.outcome != LaunchOutcome::Succeeded) {
         if (result.error != ERROR_CANCELLED && result.outcome != LaunchOutcome::TimedOutOrUnknown)
-            Log(L"catalog: elevated launch of %s failed (%lu)", file.c_str(), result.error);
+            Log(L"catalog: elevated launch of %s failed (%lu)", spec.target.c_str(), result.error);
         return false;
     }
-    Log(L"catalog: launched %s as administrator", file.c_str());
+    Log(L"catalog: launched %s as administrator", spec.target.c_str());
     return true;
 }
 

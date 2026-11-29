@@ -79,6 +79,8 @@ void Launchpad::Open(RECT work, HWND previous)
     pageShown_ = pageSpeed_ = 0;
     sel_ = hover_ = pressed_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     down_ = dragging_ = closing_ = launched_ = false;
     wheel_ = 0;
     hoverAnim_.clear();
@@ -208,6 +210,10 @@ void Launchpad::Close(bool launched)
     editCatId_.clear();
     catDragHover_ = -1;
     lifted_ = -1;
+    hover_ = -1;
+    hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     SetTimer(surface_.Hwnd(), kCloseTimer, UINT(kCloseMs) + 20, nullptr);
     surface_.Invalidate();
 }
@@ -270,6 +276,10 @@ void Launchpad::Filter()
     page_ = 0;
     pageShown_ = pageSpeed_ = 0;
     sel_ = query_.empty() || shown_.empty() ? -1 : 0; // Enter opens the best match
+    hover_ = -1;
+    hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     UpdatePageTargets(true);
 }
 
@@ -356,6 +366,9 @@ void Launchpad::ShowFolder(const std::wstring& id)
     const std::wstring closing = openFolder_;
     openFolder_ = id;
     sel_ = hover_ = pressed_ = -1;
+    hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     hoverAnim_.clear();
     revealedMs_ = ClockMs(); // its apps settle in as the pages' did
     if (!id.empty()) {
@@ -630,15 +643,25 @@ void Launchpad::PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int 
     else
         PaintIcon(c, t, app.id, ir);
     c.EndGroup();
+    const bool allowTip = lifted_ < 0 && !menuOpen_ && !closing_ && !dragging_ && !loading_ && inlineEdit_ == InlineEdit::None &&
+                          std::fabs(pageShown_ - float(page_)) <= 0.01f && OpenAmount(c.now) >= 1.f &&
+                          (revealedMs_ <= openedMs_ || (c.now - revealedMs_) >= kOpenMs) && (gridRevealMs_ <= 0 || (c.now - gridRevealMs_) >= kCatRevealMs);
+    const bool tileCanTip = allowTip && index >= 0 && hover_ == index && !app.name.empty();
     if (hideLabels_) {
-        if (index >= 0 && hover_ == index && lifted_ < 0 && !menuOpen_ && !closing_ && !app.name.empty()) {
+        if (tileCanTip) {
             tipText_ = app.name;
             tipRect_ = D2D1::RectF(cell.left, ir.bottom + 4, cell.right, cell.bottom);
         }
         return;
     }
-    c.Text(app.name, D2D1::RectF(cell.left + 6, ir.bottom + kLabelGap, cell.right - 6, ir.bottom + kLabelGap + kLabelH), kLabel, t.text,
-           DWRITE_FONT_WEIGHT_NORMAL, 1);
+    const D2D1_RECT_F lr = D2D1::RectF(cell.left + 6, ir.bottom + kLabelGap, cell.right - 6, ir.bottom + kLabelGap + kLabelH);
+    const bool showTip = tileCanTip && c.TextWidth(app.name, kLabel) > (lr.right - lr.left);
+    if (showTip) {
+        tipText_ = app.name;
+        tipRect_ = lr;
+        return;
+    }
+    c.Text(app.name, lr, kLabel, t.text, DWRITE_FONT_WEIGHT_NORMAL, 1);
 }
 
 void Launchpad::PaintIcon(Canvas& c, const Theme& t, const std::wstring& id, D2D1_RECT_F r)

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cwchar>
 #include <string>
 #include <vector>
 
@@ -334,27 +335,98 @@ bool DecodeWicSquareImage(IWICImagingFactory* wic, std::vector<uint8_t>& bytes, 
     return !out.Empty();
 }
 
-std::wstring AppExecutable(const std::wstring& path)
+namespace {
+
+bool HasExtension(const std::wstring& path, const wchar_t* ext)
 {
-    std::wstring target = path;
-    if (IsLink(path)) {
-        winrt::com_ptr<IShellLinkW> link;
-        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put()))))
-            return {};
-        auto file = link.try_as<IPersistFile>();
-        wchar_t buf[MAX_PATH * 2] = {};
-        if (!file || FAILED(file->Load(path.c_str(), STGM_READ)) || FAILED(link->GetPath(buf, ARRAYSIZE(buf), nullptr, 0)))
-            return {};
-        target = buf;
-    }
-    size_t slash = target.find_last_of(L"\\/");
+    const size_t extLen = wcslen(ext);
+    return path.size() > extLen && _wcsicmp(path.c_str() + path.size() - extLen, ext) == 0;
+}
+
+std::wstring ResolveAppLauncher(std::wstring target)
+{
+    const size_t slash = target.find_last_of(L"\\/");
     if (slash != std::wstring::npos) {
-        std::wstring app = target.substr(0, slash + 1) + L"app\\" + target.substr(slash + 1);
-        DWORD attr = GetFileAttributesW(app.c_str());
+        const std::wstring app = target.substr(0, slash + 1) + L"app\\" + target.substr(slash + 1);
+        const DWORD attr = GetFileAttributesW(app.c_str());
         if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY))
             return app;
     }
     return target;
+}
+
+bool ExtractIconResource(const std::wstring& source, int index, int sizePx, IconImage& out)
+{
+    if (source.empty() || sizePx <= 0)
+        return false;
+    HICON icon = nullptr;
+    if (SHDefExtractIconW(source.c_str(), index, 0, &icon, nullptr, MAKELONG(sizePx, 0)) != S_OK || !icon)
+        return false;
+    IconImage raw;
+    const bool ok = HIconToImage(icon, raw);
+    DestroyIcon(icon);
+    if (!ok)
+        return false;
+    out = ApplySquircleMaskIfFullBleed(FitToSquare(raw, sizePx));
+    return true;
+}
+
+} // namespace
+
+std::wstring ExpandEnvPath(const std::wstring& path)
+{
+    if (path.find(L'%') == std::wstring::npos)
+        return path;
+    std::wstring buf(MAX_PATH * 2, L'\0');
+    DWORD n = ExpandEnvironmentStringsW(path.c_str(), buf.data(), static_cast<DWORD>(buf.size()));
+    if (n == 0)
+        return path;
+    if (n > buf.size()) {
+        buf.resize(n);
+        n = ExpandEnvironmentStringsW(path.c_str(), buf.data(), static_cast<DWORD>(buf.size()));
+        if (n == 0 || n > buf.size())
+            return path;
+    }
+    buf.resize(n - 1);
+    return buf;
+}
+
+bool IsVirtualShellTarget(const std::wstring& parsingName)
+{
+    return (parsingName.size() >= 6 && _wcsnicmp(parsingName.c_str(), L"shell:", 6) == 0) ||
+           (parsingName.size() >= 3 && wcsncmp(parsingName.c_str(), L"::{", 3) == 0);
+}
+
+ShellLinkInfo ReadShellLinkInfo(const std::wstring& linkPath)
+{
+    ShellLinkInfo info;
+    if (!IsLink(linkPath))
+        return info;
+    const std::wstring expandedLink = ExpandEnvPath(linkPath);
+    winrt::com_ptr<IShellLinkW> link;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put()))))
+        return info;
+    const auto file = link.try_as<IPersistFile>();
+    if (!file || FAILED(file->Load(expandedLink.c_str(), STGM_READ)))
+        return info;
+    info.loaded = true;
+    wchar_t targetBuf[1024]{};
+    if (SUCCEEDED(link->GetPath(targetBuf, ARRAYSIZE(targetBuf), nullptr, 0)) && *targetBuf)
+        info.targetPath = ResolveAppLauncher(ExpandEnvPath(targetBuf));
+    wchar_t iconBuf[1024]{};
+    int iconIndex = 0;
+    if (SUCCEEDED(link->GetIconLocation(iconBuf, ARRAYSIZE(iconBuf), &iconIndex)) && *iconBuf) {
+        info.iconLocation = ExpandEnvPath(iconBuf);
+        info.iconIndex = iconIndex;
+    }
+    return info;
+}
+
+std::wstring AppExecutable(const std::wstring& path)
+{
+    if (IsLink(path))
+        return ReadShellLinkInfo(path).targetPath;
+    return ResolveAppLauncher(ExpandEnvPath(path));
 }
 
 bool LoadAtriumIcon(const std::wstring& exePath, int sizePx, IconImage& out)
@@ -378,14 +450,33 @@ bool HasEmbeddedExeIcon(const std::wstring& path)
 {
     if (path.empty())
         return false;
-    std::wstring expanded = path;
-    if (path.find(L'%') != std::wstring::npos) {
-        wchar_t buf[MAX_PATH * 2]{};
-        const DWORD n = ExpandEnvironmentStringsW(path.c_str(), buf, ARRAYSIZE(buf));
-        if (n > 0 && n <= ARRAYSIZE(buf))
-            expanded = buf;
-    }
+    const std::wstring expanded = ExpandEnvPath(path);
     return ExtractIconExW(expanded.c_str(), -1, nullptr, nullptr, 0) > 0;
+}
+
+bool HasUsablePinLinkIcon(const ShellLinkInfo& linkInfo)
+{
+    if (!linkInfo.loaded)
+        return false;
+    if (!linkInfo.iconLocation.empty()) {
+        if (HasExtension(linkInfo.iconLocation, L".exe") || HasExtension(linkInfo.iconLocation, L".dll"))
+            return HasEmbeddedExeIcon(linkInfo.iconLocation);
+        return true;
+    }
+    if (HasExtension(linkInfo.targetPath, L".exe"))
+        return HasEmbeddedExeIcon(linkInfo.targetPath);
+    return true;
+}
+
+bool PinPathHasUsableIcon(const std::wstring& pinPath)
+{
+    if (pinPath.empty())
+        return false;
+    if (HasExtension(pinPath, L".exe"))
+        return HasEmbeddedExeIcon(pinPath);
+    if (IsLink(pinPath))
+        return HasUsablePinLinkIcon(ReadShellLinkInfo(pinPath));
+    return true;
 }
 
 bool IsFullBleedSquareIcon(const IconImage& img)
@@ -438,52 +529,35 @@ bool LoadIconResourceImage(const std::wstring& path, int index, int sizePx, Icon
 {
     if (path.empty() || sizePx <= 0)
         return false;
-    std::wstring expanded = path;
-    if (path.find(L'%') != std::wstring::npos) {
-        wchar_t buf[MAX_PATH * 2]{};
-        const DWORD n = ExpandEnvironmentStringsW(path.c_str(), buf, ARRAYSIZE(buf));
-        if (n > 0 && n <= ARRAYSIZE(buf))
-            expanded = buf;
-    }
-    HICON icon = nullptr;
-    if (SHDefExtractIconW(expanded.c_str(), index, 0, &icon, nullptr, MAKELONG(sizePx, 0)) == S_OK && icon) {
-        IconImage raw;
-        const bool ok = HIconToImage(icon, raw);
-        DestroyIcon(icon);
-        if (ok) {
-            out = ApplySquircleMaskIfFullBleed(FitToSquare(raw, sizePx));
-            return true;
-        }
-    }
+    const std::wstring expanded = ExpandEnvPath(path);
+    if (ExtractIconResource(expanded, index, sizePx, out))
+        return true;
     return index == 0 && LoadShellImage(expanded, sizePx, out);
+}
+
+bool LoadShellLinkImage(const std::wstring& parsingName, const ShellLinkInfo& linkInfo, int sizePx, IconImage& out)
+{
+    if (parsingName.empty() || sizePx <= 0)
+        return false;
+    const std::wstring& source = !linkInfo.iconLocation.empty() ? linkInfo.iconLocation : linkInfo.targetPath;
+    const int index = !linkInfo.iconLocation.empty() ? linkInfo.iconIndex : 0;
+    if (ExtractIconResource(source, index, sizePx, out))
+        return true;
+    if (!ShellImage(parsingName, sizePx, out, false))
+        return false;
+    out = ApplySquircleMaskIfFullBleed(out);
+    return true;
 }
 
 bool LoadShellImage(const std::wstring& parsingName, int sizePx, IconImage& out, bool thumbnail)
 {
-    if (!thumbnail) {
-        std::wstring source = AppExecutable(parsingName);
-        int index = 0;
-        if (IsLink(parsingName)) {
-            winrt::com_ptr<IShellLinkW> link;
-            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put())))) {
-                if (auto file = link.try_as<IPersistFile>()) {
-                    wchar_t iconPath[MAX_PATH * 2]{};
-                    if (SUCCEEDED(file->Load(parsingName.c_str(), STGM_READ)) && SUCCEEDED(link->GetIconLocation(iconPath, ARRAYSIZE(iconPath), &index)) &&
-                        *iconPath)
-                        source = iconPath;
-                }
-            }
-        }
-        HICON icon = nullptr;
-        if (!source.empty() && SHDefExtractIconW(source.c_str(), index, 0, &icon, nullptr, MAKELONG(sizePx, 0)) == S_OK && icon) {
-            IconImage raw;
-            bool ok = HIconToImage(icon, raw);
-            DestroyIcon(icon);
-            if (ok) {
-                out = ApplySquircleMaskIfFullBleed(FitToSquare(raw, sizePx));
-                return true;
-            }
-        }
+    if (parsingName.empty() || sizePx <= 0)
+        return false;
+    if (!thumbnail && !IsVirtualShellTarget(parsingName)) {
+        if (IsLink(parsingName))
+            return LoadShellLinkImage(parsingName, ReadShellLinkInfo(parsingName), sizePx, out);
+        if (ExtractIconResource(AppExecutable(parsingName), 0, sizePx, out))
+            return true;
     }
     if (!ShellImage(parsingName, sizePx, out, thumbnail))
         return false;

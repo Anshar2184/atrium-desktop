@@ -60,6 +60,8 @@ bool Launchpad::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
         if (hover_ != -1 || hoverHit_ != kGlass) {
             hover_ = -1;
             hoverHit_ = kGlass;
+            tipText_.clear();
+            tipRect_ = {};
             surface_.Invalidate();
         }
         return true;
@@ -259,6 +261,8 @@ void Launchpad::Drag(POINT pt)
     if (!dragging_ && pressed_ >= 0 && Arranging()) {
         if (std::abs(pt.x - downPt_.x) > GetSystemMetrics(SM_CXDRAG) || std::abs(pt.y - downPt_.y) > GetSystemMetrics(SM_CYDRAG)) {
             Lift();
+            tipText_.clear();
+            tipRect_ = {};
             if (lifted_ >= 0)
                 MoveLifted(pt);
         }
@@ -270,6 +274,10 @@ void Launchpad::Drag(POINT pt)
     if (!dragging_) {
         dragging_ = true;
         pressed_ = -1; // a drag launches nothing and closes nothing
+        hover_ = -1;
+        hoverHit_ = kGlass;
+        tipText_.clear();
+        tipRect_ = {};
     }
     // The sheet follows the pointer; past the ends it gives only a little, as a rubber band.
     const float raw = dragFrom_ - dx / w_, end = float(Pages() - 1);
@@ -348,6 +356,8 @@ void Launchpad::OpenFolderMenu(const std::wstring& folderId, POINT screen)
     menuOpen_ = true;
     hover_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     surface_.Invalidate();
     std::vector<MenuEntry> entries = {{Tr(L"Open"), 1}, {Tr(L"Rename"), 2}, {}, {Tr(L"Ungroup folder"), 3}};
     menu->Open(
@@ -371,6 +381,8 @@ void Launchpad::OpenBackgroundMenu(POINT screen)
     menuOpen_ = true;
     hover_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     surface_.Invalidate();
     std::vector<MenuEntry> entries = {{Tr(L"New category"), 2}, {Tr(L"Reset default categories"), 3}};
     std::vector<std::wstring> hiddenIds;
@@ -449,6 +461,8 @@ void Launchpad::AppMenu(POINT pt)
     menuOpen_ = true;
     hover_ = -1;
     hoverHit_ = kGlass;
+    tipText_.clear();
+    tipRect_ = {};
     surface_.Invalidate();
     onAppMenu(
         app, screen,
@@ -477,12 +491,20 @@ void Launchpad::Wheel(int delta)
     // A notch is a page; precision touchpads add up to one.
     while (wheel_ >= WHEEL_DELTA) {
         wheel_ -= WHEEL_DELTA;
+        hover_ = -1;
+        hoverHit_ = kGlass;
+        tipText_.clear();
+        tipRect_ = {};
         SetPage(page_ - 1);
         if (lifted_ >= 0)
             UpdateDragTarget();
     }
     while (wheel_ <= -WHEEL_DELTA) {
         wheel_ += WHEEL_DELTA;
+        hover_ = -1;
+        hoverHit_ = kGlass;
+        tipText_.clear();
+        tipRect_ = {};
         SetPage(page_ + 1);
         if (lifted_ >= 0)
             UpdateDragTarget();
@@ -505,6 +527,10 @@ void Launchpad::SetPage(int page)
     if (next != page_) {
         page_ = next;
         sel_ = SelectionOnPage(sel_, Shown().size(), page_, grid_.perPage);
+        hover_ = -1;
+        hoverHit_ = kGlass;
+        tipText_.clear();
+        tipRect_ = {};
         UpdatePageTargets(true);
     }
     surface_.Invalidate();

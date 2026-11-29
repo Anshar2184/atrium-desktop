@@ -208,7 +208,7 @@ std::wstring WpnNotificationsDir()
 bool BufferHasWpnDbChange(const std::array<BYTE, 4096>& buf, DWORD bytes)
 {
     if (bytes == 0)
-        return true; // buffer overflow: assume a WPN database file changed
+        return false;
     size_t offset = 0;
     while (offset + offsetof(FILE_NOTIFY_INFORMATION, FileName) <= bytes) {
         const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(buf.data() + offset);
@@ -276,26 +276,25 @@ public:
             ResetEvent(event_);
     }
 
-    bool ConsumeChanged()
+    WpnWatchConsumeResult ConsumeChanged()
     {
         if (!Active())
-            return false;
+            return {};
         DWORD bytes = 0;
         if (!GetOverlappedResult(dir_, &ov_, &bytes, FALSE)) {
-            const DWORD err = GetLastError();
-            if (err == ERROR_IO_INCOMPLETE)
-                return false;
+            const WpnWatchErrorAction action = ClassifyWpnWatchError(GetLastError());
+            if (action.keepPending)
+                return {};
             pending_ = false;
-            if (err == ERROR_NOTIFY_ENUM_DIR)
-                return Reissue();
-            Close();
-            return false;
+            if (action.close || (action.reissue && !Reissue()))
+                Close();
+            return {.dbChanged = false, .rescanNeeded = action.rescanNeeded};
         }
         pending_ = false;
-        const bool dbChanged = BufferHasWpnDbChange(buf_, bytes);
+        const WpnWatchConsumeResult out = ClassifyWpnWatchCompletion(bytes, BufferHasWpnDbChange(buf_, bytes));
         if (!Reissue())
             Close();
-        return dbChanged;
+        return out;
     }
 
 private:
@@ -362,12 +361,12 @@ private:
         }
         const ULONGLONG fallbackMs = !watcher_.Active() ? kWpnNoWatchPollMs : (hasActiveToast_ ? kWpnRecentFallbackMs : kWpnIdleFallbackMs);
         const bool dueFallback = first_ || (nowTick - lastPollAt_ >= fallbackMs);
-        const bool dueDir = hasPendingDirPoll_ && nowTick >= pendingPollAt_;
+        const bool dueDir = dirState_.hasPendingDirPoll && nowTick >= dirState_.pendingPollAt;
         if (dueFallback || dueDir) {
             ExecutePoll(dueDir && !dueFallback);
             return;
         }
-        WaitStep(NextWpnWaitMs(nowTick, watcher_.Active(), hasPendingDirPoll_, pendingPollAt_, lastPollAt_, hasActiveToast_));
+        WaitStep(NextWpnWaitMs(nowTick, watcher_.Active(), dirState_.hasPendingDirPoll, dirState_.pendingPollAt, lastPollAt_, hasActiveToast_));
     }
 
     void HandleDeniedAccess(ULONGLONG nowTick)
@@ -392,14 +391,15 @@ private:
 
     void ExecutePoll(bool triggeredByDir)
     {
-        hasPendingDirPoll_ = false;
+        const bool wasRescan = dirState_.pendingRescan;
+        dirState_ = {};
         try {
             const PollOutcome outcome = PollOnce(listener_, notify_, msg_, seen_, first_, always_.load(std::memory_order_relaxed), recentForeground_, posted_);
             first_ = false;
             hasActiveToast_ = outcome.hasActiveToast;
             const ULONGLONG afterPoll = GetTickCount64();
             lastPollAt_ = afterPoll;
-            suppressDirUntil_ = NextWpnSuppressUntil(afterPoll, triggeredByDir, outcome.changed, noOpStreak_);
+            suppressDirUntil_ = NextWpnSuppressUntil(afterPoll, suppressDirUntil_, triggeredByDir && !wasRescan, outcome.changed, noOpStreak_);
         } catch (const winrt::hresult_error& e) {
             Log(L"listener: read failed 0x%08X", unsigned(e.code()));
             lastPollAt_ = GetTickCount64();
@@ -421,7 +421,7 @@ private:
                 seen_.clear();
                 recentForeground_.clear();
                 hasActiveToast_ = false;
-                hasPendingDirPoll_ = false;
+                dirState_ = {};
                 first_ = true;
             }
         } catch (const winrt::hresult_error&) {
@@ -436,13 +436,8 @@ private:
         }
         HANDLE handles[2] = {wake_, watcher_.Event()};
         const DWORD res = WaitForMultipleObjects(2, handles, FALSE, waitMs);
-        if (res == WAIT_OBJECT_0 + 1 && watcher_.ConsumeChanged()) {
-            const ULONGLONG nowTick = GetTickCount64();
-            if (nowTick >= suppressDirUntil_ && !hasPendingDirPoll_) {
-                hasPendingDirPoll_ = true;
-                pendingPollAt_ = nowTick + kWpnDebounceMs;
-            }
-        }
+        if (res == WAIT_OBJECT_0 + 1)
+            ApplyWpnWatchConsume(dirState_, watcher_.ConsumeChanged(), GetTickCount64(), suppressDirUntil_);
     }
 
     wunm::UserNotificationListener listener_;
@@ -457,11 +452,10 @@ private:
     std::vector<ForegroundApp> recentForeground_;
     bool first_ = true;
     bool hasActiveToast_ = false;
-    bool hasPendingDirPoll_ = false;
+    WpnPendingDirState dirState_;
     int posted_ = 0;
     int noOpStreak_ = 0;
     ULONGLONG lastPollAt_ = 0;
-    ULONGLONG pendingPollAt_ = 0;
     ULONGLONG suppressDirUntil_ = 0;
     ULONGLONG lastAccessCheckAt_ = GetTickCount64();
     ULONGLONG lastWatchRetryAt_ = lastAccessCheckAt_;

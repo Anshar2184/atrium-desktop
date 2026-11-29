@@ -162,6 +162,33 @@ void TestLaunchWorkingDirectorySpec()
     const atrium::CatalogLaunchSpec pkgSpec = atrium::BuildCatalogLaunchSpec(packaged);
     Require(!pkgSpec.isShortcut && !pkgSpec.isExecutable && !pkgSpec.isUri && pkgSpec.workingDirectory.empty(),
             "#247: packaged AUMID app stays AppUserModelId with empty workingDirectory");
+
+    const atrium::CatalogApp lnkCustomWorkDir{L"Portable", L"C:\\Start\\Portable.lnk", L"", L"D:\\Apps\\Tool\\tool.exe", L"--admin", 0, false,
+                                              false,       L"D:\\Apps\\Data"};
+    const atrium::CatalogLaunchSpec adminExistingWorkDir = atrium::BuildCatalogAdminLaunchSpec(lnkCustomWorkDir, true);
+    Require(adminExistingWorkDir.isShortcut && !adminExistingWorkDir.isExecutable && adminExistingWorkDir.target == L"C:\\Start\\Portable.lnk" &&
+                adminExistingWorkDir.parameters.empty() && adminExistingWorkDir.workingDirectory == L"D:\\Apps\\Data",
+            "BuildCatalogAdminLaunchSpec keeps existing .lnk and explicit workDir");
+
+    const atrium::CatalogApp lnkTargetFallback{L"Portable", L"C:\\Start\\Portable.lnk", L"", L"D:\\Apps\\Tool\\tool.exe", L"--admin"};
+    const atrium::CatalogLaunchSpec adminExistingTargetDir = atrium::BuildCatalogAdminLaunchSpec(lnkTargetFallback, true);
+    Require(adminExistingTargetDir.isShortcut && adminExistingTargetDir.target == L"C:\\Start\\Portable.lnk" && adminExistingTargetDir.parameters.empty() &&
+                adminExistingTargetDir.workingDirectory == L"D:\\Apps\\Tool",
+            "BuildCatalogAdminLaunchSpec falls back to target parent dir for existing .lnk without workDir");
+
+    const atrium::CatalogLaunchSpec adminMissingLink = atrium::BuildCatalogAdminLaunchSpec(lnkTargetFallback, false);
+    Require(!adminMissingLink.isShortcut && adminMissingLink.isExecutable && adminMissingLink.target == L"D:\\Apps\\Tool\\tool.exe" &&
+                adminMissingLink.parameters == L"--admin" && adminMissingLink.workingDirectory == L"D:\\Apps\\Tool",
+            "BuildCatalogAdminLaunchSpec falls back to app.target + app.args + ParentDirectoryPath(app.target) when .lnk is missing");
+
+    const atrium::CatalogLaunchSpec adminMissingLinkWorkDir = atrium::BuildCatalogAdminLaunchSpec(lnkCustomWorkDir, false);
+    Require(adminMissingLinkWorkDir.isExecutable && adminMissingLinkWorkDir.target == L"D:\\Apps\\Tool\\tool.exe" &&
+                adminMissingLinkWorkDir.parameters == L"--admin" && adminMissingLinkWorkDir.workingDirectory == L"D:\\Apps\\Data",
+            "BuildCatalogAdminLaunchSpec preserves workDir when .lnk is missing");
+
+    const atrium::CatalogLaunchSpec adminPackagedEmpty = atrium::BuildCatalogAdminLaunchSpec(packaged, false);
+    Require(adminPackagedEmpty.target.empty() && !adminPackagedEmpty.isShortcut && !adminPackagedEmpty.isExecutable,
+            "BuildCatalogAdminLaunchSpec returns empty target for packaged AUMID without exe target");
 }
 
 } // namespace

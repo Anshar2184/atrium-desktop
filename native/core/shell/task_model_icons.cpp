@@ -8,10 +8,7 @@
 #include "log.h"
 
 #include <windows.h>
-#include <shlobj.h>
-#include <shobjidl.h>
-
-#include <winrt/base.h>
+#include <objbase.h>
 
 #include <algorithm>
 #include <condition_variable>
@@ -74,42 +71,17 @@ struct IconKeyHash {
     size_t operator()(const IconKey& k) const { return std::hash<std::wstring>()(k.key) * 31 + static_cast<size_t>(k.size); }
 };
 
-bool HasExtension(const std::wstring& path, const wchar_t* ext)
+bool IsExePath(const std::wstring& path) { return path.size() > 4 && _wcsicmp(path.c_str() + path.size() - 4, L".exe") == 0; }
+
+bool TryLoadPinOrCatalogIcon(const std::wstring& targetPath, int sizePx, IconImage& out)
 {
-    const size_t extLen = wcslen(ext);
-    return path.size() > extLen && _wcsicmp(path.c_str() + path.size() - extLen, ext) == 0;
-}
-
-bool IsExePath(const std::wstring& path) { return HasExtension(path, L".exe"); }
-
-bool IsDllPath(const std::wstring& path) { return HasExtension(path, L".dll"); }
-
-// Rejects an .exe (or a .lnk to an iconless .exe without a custom icon location) so
-// IShellItemImageFactory does not return the generic blank-page shell icon before better sources run.
-bool PinPathHasUsableIcon(const std::wstring& pinPath)
-{
-    if (pinPath.empty())
+    if (targetPath.empty())
         return false;
-    if (IsExePath(pinPath))
-        return HasEmbeddedExeIcon(pinPath);
-    if (IsLink(pinPath)) {
-        winrt::com_ptr<IShellLinkW> link;
-        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(link.put())))) {
-            if (auto file = link.try_as<IPersistFile>(); file && SUCCEEDED(file->Load(pinPath.c_str(), STGM_READ))) {
-                wchar_t iconPath[MAX_PATH * 2]{};
-                int index = 0;
-                if (SUCCEEDED(link->GetIconLocation(iconPath, ARRAYSIZE(iconPath), &index)) && *iconPath) {
-                    if (IsExePath(iconPath) || IsDllPath(iconPath))
-                        return HasEmbeddedExeIcon(iconPath);
-                    return true;
-                }
-            }
-        }
-        const std::wstring target = AppExecutable(pinPath);
-        if (IsExePath(target))
-            return HasEmbeddedExeIcon(target);
+    if (IsLink(targetPath)) {
+        const ShellLinkInfo linkInfo = ReadShellLinkInfo(targetPath);
+        return HasUsablePinLinkIcon(linkInfo) && LoadShellLinkImage(targetPath, linkInfo, sizePx, out);
     }
-    return true;
+    return PinPathHasUsableIcon(targetPath) && LoadShellImage(targetPath, sizePx, out);
 }
 
 bool TryWindowIcons(const std::vector<HWND>& hwnds, int size, IconImage& out)
@@ -155,14 +127,14 @@ bool LoadIconForJob(const Job& job, IconImage& img)
             return true;
     }
     // Shortcuts (.lnk) and non-exe pin targets may carry custom icons; bare .exe pins wait for AUMID first.
-    if (!job.pinPath.empty() && !IsExePath(job.pinPath) && PinPathHasUsableIcon(job.pinPath) && LoadShellImage(job.pinPath, job.size, img))
+    if (!job.pinPath.empty() && !IsExePath(job.pinPath) && TryLoadPinOrCatalogIcon(job.pinPath, job.size, img))
         return true;
     const std::wstring effectiveAumid = !job.aumid.empty() ? job.aumid : PackagedAumidForExe(job.exePath);
     if (!effectiveAumid.empty() && LoadShellImage(AppsFolderPath(effectiveAumid), job.size, img))
         return true;
     if (job.webApp && !effectiveAumid.empty()) {
         const std::wstring webCatalogTarget = AppCatalog::IconTargetFor(effectiveAumid, L"", L"");
-        if (!webCatalogTarget.empty() && PinPathHasUsableIcon(webCatalogTarget) && LoadShellImage(webCatalogTarget, job.size, img))
+        if (TryLoadPinOrCatalogIcon(webCatalogTarget, job.size, img))
             return true;
     }
     const bool exeIcon = HasEmbeddedExeIcon(job.exePath);
@@ -173,7 +145,7 @@ bool LoadIconForJob(const Job& job, IconImage& img)
     if (TryWindowIcons(job.hwnds, job.size, img))
         return true;
     const std::wstring catalogTarget = AppCatalog::IconTargetFor(effectiveAumid, job.exePath, job.pinPath);
-    if (!catalogTarget.empty() && PinPathHasUsableIcon(catalogTarget) && LoadShellImage(catalogTarget, job.size, img))
+    if (TryLoadPinOrCatalogIcon(catalogTarget, job.size, img))
         return true;
     if (!exeIcon && !job.exePath.empty() && !AppCatalog::HasPendingInitialRefresh())
         return LoadShellImage(job.exePath, job.size, img);
