@@ -234,11 +234,11 @@ WidgetStackPlan ComputeWidgetStackPlan(const std::vector<StackWindow>& windows, 
         plan.aboveDesktop.push_back(w.hwnd);
     }
 
+    // Leaving Show desktop: the raised desktop drops below the app any moment, so the lowest app window.
+    const bool leavingShowDesktop = plan.desktopRaised && scan.fgIsAppOnMonitor && fgIdx > desktopIdx && scan.lowestOverall;
     if (plan.topmostFloor)
         plan.after = HWND_TOP;
-    else if (plan.desktopRaised && scan.fgIsAppOnMonitor && fgIdx > desktopIdx && scan.lowestOverall)
-        plan.after = scan.lowestOverall; // leaving Show desktop: the raised desktop drops below the app any moment
-    else if (plan.desktopHost)
+    else if (plan.desktopHost && !leavingShowDesktop)
         plan.after = plan.aboveDesktop.empty() ? HWND_TOP : plan.aboveDesktop.front();
     else if (scan.lowestOverall)
         plan.after = scan.lowestOverall;

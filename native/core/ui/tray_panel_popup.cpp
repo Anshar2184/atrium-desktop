@@ -173,8 +173,10 @@ void PlaceInitialFollowedMenu(HWND hwnd, DWORD pid, const wchar_t* name, const w
 
 void CALLBACK MenuShown(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD)
 {
-    if (event == EVENT_OBJECT_HIDE && hwnd && hwnd == g_follow.menu && idObject == OBJID_WINDOW)
-        return StopFollow();
+    if (event == EVENT_OBJECT_HIDE && hwnd && hwnd == g_follow.menu && idObject == OBJID_WINDOW) {
+        StopFollow();
+        return;
+    }
     if ((event != EVENT_OBJECT_SHOW && event != EVENT_OBJECT_LOCATIONCHANGE) || !FollowStillValid())
         return;
     if (!hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF || (!g_follow.menu && event != EVENT_OBJECT_SHOW))
