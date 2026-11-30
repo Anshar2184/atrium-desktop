@@ -258,6 +258,19 @@ inline bool ParseIconResource(const std::wstring& resource, std::wstring& path, 
     return !path.empty();
 }
 
+// A browser window opened with --app=<url> (a site, not an installed web app) names the browser or its
+// profile picture as its relaunch icon; its own icon is the page's, set on the window once it loads.
+inline bool IsHostRelaunchIcon(const std::wstring& relaunchIcon)
+{
+    std::wstring path;
+    int index = 0;
+    if (!ParseIconResource(relaunchIcon, path, index))
+        return true;
+    const size_t slash = path.find_last_of(L"\\/");
+    const std::wstring file = Lower(slash == std::wstring::npos ? path : path.substr(slash + 1));
+    return file.ends_with(L".exe") || file.ends_with(L"profile.ico");
+}
+
 inline std::wstring NormalizePathLower(std::wstring s)
 {
     for (wchar_t& ch : s) {

@@ -83,6 +83,8 @@ bool ShowsAppWindow(const std::wstring& exe)
     return look.found;
 }
 
+} // namespace
+
 HWND FindHiddenMainWindowForExe(const std::wstring& exe)
 {
     struct Look {
@@ -120,6 +122,8 @@ HWND FindHiddenMainWindowForExe(const std::wstring& exe)
     const int index = PickHiddenMainWindow(look.candidates);
     return index >= 0 ? look.hwnds[size_t(index)] : nullptr;
 }
+
+namespace {
 
 class FallbackRunnerImpl final : public TaskFallbackRunner {
 public:

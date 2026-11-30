@@ -38,6 +38,8 @@ public:
     void SetStatus(const SystemStatus& status);
     void SetOnRight(bool onRight);
     void SetBarEdge(BarEdge edge);
+    // Stage Manager's strip on that side (-1 left, +1 right, 0 none): the grid leaves it room (#255).
+    void SetStageSide(int side);
     // The bar's monitor: the widgets live in its work area, where its capture gives them glass.
     void SetMonitor(HMONITOR monitor, bool refresh = false);
     void SetMaterial(WidgetMaterial material);
@@ -147,6 +149,7 @@ private:
     HWINEVENTHOOK hook_ = nullptr, minHook_ = nullptr, showHook_ = nullptr, uncloakHook_ = nullptr;
     bool enabled_ = false;
     bool onRight_ = false;
+    int stageSide_ = 0;
     BarEdge barEdge_ = BarEdge::Bottom;
     HMONITOR monitor_ = nullptr;
     std::vector<std::unique_ptr<Widget>> widgets_;

@@ -337,9 +337,11 @@ bool ResponseChanged(const ResponseState& before, const ResponseState& after, tr
 bool ForegroundExisting(const std::wstring& exe, HANDLE stopEvent)
 {
     const auto state = CaptureResponse(exe, 0, tray::Action::Left);
+    bool anyAppWindow = false;
     for (HWND h : state.visible) {
         if (GetWindow(h, GW_OWNER) || (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
             continue;
+        anyAppWindow = true;
         if (IsIconic(h))
             ShowWindowAsync(h, SW_RESTORE);
         SetForegroundWindow(h);
@@ -349,6 +351,22 @@ bool ForegroundExisting(const std::wstring& exe, HANDLE stopEvent)
             if (!tray_detail::WaitStep(stopEvent, 20))
                 return false;
         }
+    }
+    // An app closed to its tray icon has only a hidden main window: show that one (#160).
+    if (anyAppWindow)
+        return false;
+    const HWND hidden = detail::FindHiddenMainWindowForExe(exe);
+    if (!hidden)
+        return false;
+    ShowWindowAsync(hidden, IsIconic(hidden) ? SW_RESTORE : SW_SHOW);
+    for (int i = 0; i < 10; ++i) {
+        if (IsWindowVisible(hidden)) {
+            SetForegroundWindow(hidden);
+            Log(L"tray: %s's hidden main window shown", PathFindFileNameW(exe.c_str()));
+            return true;
+        }
+        if (!tray_detail::WaitStep(stopEvent, 20))
+            return false;
     }
     return false;
 }

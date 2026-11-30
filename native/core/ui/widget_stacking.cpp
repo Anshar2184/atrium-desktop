@@ -26,12 +26,9 @@ bool IsRealDesktopHost(const StackWindow& w, const RECT& monitorRect)
            RectsIntersect(w.rect, monitorRect, ow, oh);
 }
 
-bool IsTopmostAnchor(const StackWindow& w) { return w.visible && !w.cloaked && w.topmost && !w.widget && w.cls != L"Progman" && w.cls != L"WorkerW"; }
+bool IsShellSurface(const std::wstring& cls) { return cls == L"Progman" || cls == L"WorkerW" || cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd"; }
 
-bool IsAboveDesktopAnchor(const StackWindow& w)
-{
-    return w.visible && !w.cloaked && !w.iconic && !w.toolwindow && !w.widget && !w.ours && !w.topmost && w.cls != L"Progman" && w.cls != L"WorkerW";
-}
+bool IsTopmostAnchor(const StackWindow& w) { return w.visible && !w.cloaked && w.topmost && !w.widget && w.cls != L"Progman" && w.cls != L"WorkerW"; }
 
 bool IsAppOnMonitor(const StackWindow& w, const RECT& monitorRect)
 {
@@ -71,7 +68,7 @@ void AnalyzeHostsAndAnchors(const std::vector<StackWindow>& windows, const RECT&
 }
 
 struct AppScanResult {
-    HWND lowestAbove = nullptr, lowestOverall = nullptr, aboveDesktop = nullptr;
+    HWND lowestAbove = nullptr, lowestOverall = nullptr;
     std::wstring lowestAboveClass, lowestOverallClass;
     size_t lowestOverallIdx = 0;
     bool fgIsAppOnMonitor = false;
@@ -83,8 +80,6 @@ AppScanResult ScanAppsAndDesktopAnchor(const std::vector<StackWindow>& windows, 
     res.lowestOverallIdx = windows.size();
     for (size_t i = 0; i < windows.size(); ++i) {
         const StackWindow& w = windows[i];
-        if (i < desktopIdx && IsAboveDesktopAnchor(w))
-            res.aboveDesktop = w.hwnd;
         if (!IsAppOnMonitor(w, monitorRect))
             continue;
         if (i < desktopIdx) {
@@ -173,6 +168,13 @@ void PlaceNonTopmostWidget(HWND hw, HWND& after, const WidgetStackPlan& plan, DW
     const DWORD err = placed ? 0 : GetLastError();
     if (GetWindowLongPtrW(hw, GWL_EXSTYLE) & WS_EX_TOPMOST)
         SetWindowPos(hw, HWND_NOTOPMOST, 0, 0, 0, 0, kFlags);
+    // A window of a higher integrity level refuses to be the anchor (UIPI): the next one up above the desktop.
+    if (auto it = std::ranges::find(plan.aboveDesktop, after); it != plan.aboveDesktop.end())
+        for (++it; it != plan.aboveDesktop.end(); ++it)
+            if (SetWindowPos(hw, *it, 0, 0, 0, 0, kFlags) && !(GetWindowLongPtrW(hw, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+                after = hw;
+                return;
+            }
     if (plan.lowestApp && after != plan.lowestApp && SetWindowPos(hw, plan.lowestApp, 0, 0, 0, 0, kFlags) &&
         !(GetWindowLongPtrW(hw, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
         after = hw;
@@ -211,17 +213,35 @@ WidgetStackPlan ComputeWidgetStackPlan(const std::vector<StackWindow>& windows, 
     const bool raisedByApp =
         plan.desktopHost && !hasSentinel && scan.lowestOverall && desktopIdx < scan.lowestOverallIdx && (fgIsHost || (wasShowDesktop && fgIsOurs));
     plan.desktopRaised = raisedBySentinel || raisedByApp;
-    plan.showDesktop = plan.desktopRaised && !scan.lowestAbove && !scan.fgIsAppOnMonitor;
+    // The foreground is an app (any monitor, even one still minimized or restoring): no Show desktop,
+    // so the widgets never go into the topmost band over it.
+    size_t fgIdx = windows.size();
+    for (size_t i = 0; fgRoot && i < windows.size(); ++i)
+        if (windows[i].hwnd == fgRoot)
+            fgIdx = i;
+    const bool fgIsApp = fgIdx < windows.size() && !fgIsHost && !fgIsOurs && !windows[fgIdx].ours && !IsShellSurface(windows[fgIdx].cls);
+    plan.showDesktop = plan.desktopRaised && !scan.lowestAbove && !scan.fgIsAppOnMonitor && !fgIsApp;
     plan.topmostFloor = plan.showDesktop;
+
+    // Directly above the desktop host: whatever can be seen is above it, so no window is ever covered,
+    // whichever windows count as apps (#145, a window minimized or restoring).
+    for (size_t i = desktopIdx < windows.size() ? desktopIdx : 0; i-- > 0;) {
+        const StackWindow& w = windows[i];
+        if (w.widget || w.sentinel || w.cls == L"AtriumWidgetsLayerHelper")
+            continue;
+        if (w.topmost) // the topmost band begins: nothing non-topmost above
+            break;
+        plan.aboveDesktop.push_back(w.hwnd);
+    }
 
     if (plan.topmostFloor)
         plan.after = HWND_TOP;
-    else if (scan.lowestAbove)
-        plan.after = scan.lowestAbove;
-    else if (scan.lowestOverall && (scan.fgIsAppOnMonitor || !plan.desktopHost || desktopIdx > scan.lowestOverallIdx))
-        plan.after = scan.lowestOverall;
+    else if (plan.desktopRaised && scan.fgIsAppOnMonitor && fgIdx > desktopIdx && scan.lowestOverall)
+        plan.after = scan.lowestOverall; // leaving Show desktop: the raised desktop drops below the app any moment
     else if (plan.desktopHost)
-        plan.after = scan.aboveDesktop ? scan.aboveDesktop : HWND_TOP;
+        plan.after = plan.aboveDesktop.empty() ? HWND_TOP : plan.aboveDesktop.front();
+    else if (scan.lowestOverall)
+        plan.after = scan.lowestOverall;
     else
         plan.after = HWND_BOTTOM;
     return plan;
@@ -244,6 +264,8 @@ std::vector<StackWindow> CollectStackSnapshot(const std::vector<HWND>& widgetHwn
         sw.cls = WindowClassOf(h);
         sw.visible = IsWindowVisible(h) != FALSE;
         sw.sentinel = sentinelHwnd && h == sentinelHwnd;
+        // Hidden windows too: a widget placed below a topmost one would become topmost.
+        sw.topmost = (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         if (sw.visible) {
             BOOL cloaked = FALSE;
             DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));

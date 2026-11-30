@@ -60,6 +60,15 @@ bool HasEmbeddedExeIcon(const std::wstring& path);
 bool IsFullBleedSquareIcon(const IconImage& img);
 // Applies a G3 continuous-corner alpha mask when `img` is a full-bleed square icon; leaves other icons untouched.
 IconImage ApplySquircleMaskIfFullBleed(const IconImage& img);
+// The package asset to use for a packaged app's icon (#245). `base` is the manifest's logo file
+// name without extension ("Square44x44Logo"); `names` are the files next to it. Only
+// altform-unplated assets (then altform-lightunplated) qualify, never contrast-* ones: the
+// plated logo is drawn on the tile colour, which Windows' own taskbar does not use. Of the
+// targetsize-N assets, the smallest with N >= sizePx (else the largest); -1 when none qualifies.
+int PickUnplatedAsset(const std::vector<std::wstring>& names, const std::wstring& base, int sizePx);
+// A packaged app's transparent (unplated) icon read from its package, the one Windows' taskbar
+// shows, instead of the shell's tile-plated one. `aumid` is "<family>!<app id>".
+bool LoadUnplatedPackageIcon(const std::wstring& aumid, int sizePx, IconImage& out);
 inline bool IsLink(const std::wstring& path) { return path.size() > 4 && _wcsicmp(path.c_str() + path.size() - 4, L".lnk") == 0; }
 
 } // namespace atrium

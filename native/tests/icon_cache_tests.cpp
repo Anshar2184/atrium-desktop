@@ -269,6 +269,30 @@ void CheckShellLinkAndPinUsability()
 
 } // namespace
 
+void CheckUnplatedAssetPick()
+{
+    using atrium::PickUnplatedAsset;
+    const std::vector<std::wstring> names = {
+        L"StoreLogo.scale-100.png",
+        L"Square44x44Logo.scale-200.png",
+        L"Square44x44Logo.targetsize-16.png",
+        L"Square44x44Logo.targetsize-64.png",
+        L"Square44x44Logo.targetsize-16_altform-unplated.png",
+        L"Square44x44Logo.targetsize-64_altform-unplated.png",
+        L"Square44x44Logo.targetsize-256_altform-unplated.png",
+        L"Square44x44Logo.targetsize-48_altform-lightunplated.png",
+        L"Square44x44Logo.targetsize-96_altform-unplated_contrast-black.png",
+    };
+    Check(PickUnplatedAsset(names, L"Square44x44Logo", 48) == 5, "unplated: smallest unplated asset covering the size");
+    Check(PickUnplatedAsset(names, L"Square44x44Logo", 16) == 4, "unplated: exact size");
+    Check(PickUnplatedAsset(names, L"Square44x44Logo", 512) == 6, "unplated: largest when none covers the size");
+    Check(PickUnplatedAsset({L"Square44x44Logo.targetsize-48_altform-lightunplated.png"}, L"Square44x44Logo", 32) == 0,
+          "unplated: lightunplated when it is the only transparent one");
+    Check(PickUnplatedAsset({L"Square44x44Logo.targetsize-64.png", L"Square44x44Logo.scale-200.png"}, L"Square44x44Logo", 32) == -1,
+          "unplated: plated assets never qualify");
+    Check(PickUnplatedAsset({L"SmallTile.targetsize-64_altform-unplated.png"}, L"Square44x44Logo", 32) == -1, "unplated: another logo's asset");
+}
+
 int main()
 {
     using namespace atrium;
@@ -345,6 +369,7 @@ int main()
     CheckExpandEnvPath();
     CheckVirtualShellTarget();
     CheckShellLinkAndPinUsability();
+    CheckUnplatedAssetPick();
 
     return g_failures ? 1 : 0;
 }

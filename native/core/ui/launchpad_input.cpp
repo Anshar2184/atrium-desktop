@@ -25,6 +25,10 @@ bool Launchpad::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
 {
     const POINT pt{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     switch (m) {
+    case kOutsideClickMsg:
+        OutsideMouseDown(POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)});
+        result = 0;
+        return true;
     case WM_TIMER:
         if (w == kCloseTimer)
             Finish();
@@ -180,6 +184,8 @@ bool Launchpad::Key(WPARAM key)
             Filter();
         } else if (!openFolder_.empty()) {
             ShowFolder({});
+        } else if (Picking()) {
+            FinishPicking(false); // picking apps goes before Launchpad
         } else {
             Close(false);
         }
@@ -319,6 +325,10 @@ void Launchpad::Release(POINT pt)
         StartFolderNaming();
     else if (was == kCatAdd && at == kCatAdd)
         StartCategoryEdit(InlineEdit::NewCategory, {});
+    else if (was == kAddApps && at == kAddApps)
+        StartPicking();
+    else if ((was == kPickDone || was == kPickCancel) && at == was)
+        FinishPicking(was == kPickDone);
     else if (was <= kCatBase && was > kCatEditBox && at == was) {
         const int pillIdx = kCatBase - was;
         if (pillIdx == 0)
@@ -332,6 +342,19 @@ void Launchpad::Release(POINT pt)
     else if (was == kGlass && at == kGlass && full_)
         Close(false); // all of the screen: its empty glass is the outside
     surface_.Invalidate();
+}
+
+void Launchpad::OutsideMouseDown(POINT screen)
+{
+    // A menu of Launchpad's (an app's, a category's) closes itself; the press is for it.
+    if (!surface_.Visible() || closing_ || menuOpen_)
+        return;
+    const POINT p = surface_.ScreenToContent(screen);
+    const float s = surface_.Scale(), x = float(p.x) / s, y = float(p.y) / s;
+    if (x >= 0 && y >= 0 && x < w_ && y < h_)
+        return;
+    previous_ = nullptr; // the press puts the focus where it landed: do not take it back on close
+    Close(false);
 }
 
 void Launchpad::RestoreFocusAfterMenu()
@@ -416,6 +439,8 @@ void Launchpad::OpenBackgroundMenu(POINT screen)
 
 void Launchpad::AppMenu(POINT pt)
 {
+    if (Picking())
+        return; // choosing apps: a press ticks, nothing else
     const int at = closing_ || down_ || lifted_ >= 0 ? kGlass : HitAt(pt);
     const POINT screen = surface_.ContentToScreen(pt);
     if (at <= kCatBase && at > kCatEditBox) {
@@ -543,6 +568,10 @@ void Launchpad::Launch(int index)
     const CatalogApp app = Shown()[size_t(index)];
     if (FolderApps(app.id) != nullptr) {
         ShowFolder(app.id);
+        return;
+    }
+    if (Picking()) {
+        TogglePicked(app.id);
         return;
     }
     Close(true);

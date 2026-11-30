@@ -2,6 +2,7 @@
 
 #include "clock.h"
 #include "localization.h"
+#include "shell/keyboard_hook.h"
 #include "shell/launchpad_categories.h"
 #include "ui/launchpad_page_ids.h"
 
@@ -48,6 +49,10 @@ void Launchpad::Open(RECT work, HWND previous)
     if (!layout_.categoriesInitialized)
         layout_.categories = DefaultLaunchpadCategories();
     activeCategory_ = kAllCategoryId;
+    pickCategory_.clear();
+    picked_.clear();
+    pickedBefore_.clear();
+    pickOrder_.clear();
     catScrollX_ = catMaxScroll_ = 0.f;
     ensureCatVisible_ = false;
     catDragHover_ = -1;
@@ -91,6 +96,8 @@ void Launchpad::Open(RECT work, HWND previous)
     loading_ = !pageIconIds_.empty() && !catalog_.IconsReady(pageIconIds_, iconPx_); // current page icons first
     surface_.SetRadius(Radius());
     surface_.Show(rect, true, POINT{cx, cy}, false);
+    if (mouseWatcherToken_ <= 0)
+        mouseWatcherToken_ = KeyboardHook::Instance().AddMouseDownWatcher(surface_.Hwnd(), kOutsideClickMsg);
     UpdatePageTargets(false);
     PublishGlass(openedMs_);
     if (const UINT blink = GetCaretBlinkTime(); blink != INFINITE)
@@ -198,6 +205,8 @@ void Launchpad::Close(bool launched)
         return;
     closing_ = true;
     launched_ = launched;
+    if (mouseWatcherToken_ > 0)
+        KeyboardHook::Instance().RemoveMouseDownWatcher(std::exchange(mouseWatcherToken_, 0));
     if (GetCapture() == surface_.Hwnd())
         ReleaseCapture();
     closedMs_ = ClockMs();
@@ -387,7 +396,7 @@ void Launchpad::ShowFolder(const std::wstring& id)
 int Launchpad::Pages() const
 {
     const bool dragHere = lifted_ >= 0 && Arranging() && (dragInFolder_ ? openFolder_ == dragFolderId_ : openFolder_.empty());
-    const size_t n = dragHere ? DragOrder().size() : Shown().size();
+    const size_t n = dragHere ? DragOrder().size() : Shown().size() + (ShowsAddTile() ? 1 : 0);
     return std::max(1, PageCount(n, grid_.perPage));
 }
 
@@ -491,9 +500,11 @@ void Launchpad::PaintRevealedSheet(Canvas& c, const Theme& t)
     if (r < 1)
         c.Continue();
     c.BeginGroup(r, 1 + 0.08f * (1 - r), w_ / 2, h_ / 2);
+    if (Picking())
+        PaintPickHeader(c, t);
     if (!openFolder_.empty() && query_.empty())
         PaintFolderHeader(c, t, r);
-    else if (query_.empty() && openFolder_.empty())
+    else if (query_.empty() && openFolder_.empty() && !Picking())
         PaintCategoryBar(c, t, r);
     const float e = closing_ || gridRevealMs_ <= 0 ? 1.f : motion::EaseOut(float((c.now - gridRevealMs_) / kCatRevealMs));
     if (e < 1)
@@ -501,7 +512,7 @@ void Launchpad::PaintRevealedSheet(Canvas& c, const Theme& t)
     c.BeginGroup(e, 1 + 0.04f * (1 - e), w_ / 2, (grid_.gridTop + h_ - kDotsFromBottom) * 0.5f);
     if (Shown().empty() && !query_.empty())
         c.Text(Tr(L"No matching apps"), D2D1::RectF(0, h_ / 2 - 14, w_, h_ / 2 + 14), 17, t.subtext, DWRITE_FONT_WEIGHT_NORMAL, 1);
-    else if (query_.empty() && openFolder_.empty() && Shown().empty() && activeCategory_ != kAllCategoryId)
+    else if (query_.empty() && openFolder_.empty() && Shown().empty() && activeCategory_ != kAllCategoryId && !ShowsAddTile())
         c.Text(Tr(L"No apps in this category"), D2D1::RectF(0, h_ / 2 - 14, w_, h_ / 2 + 14), 17, t.subtext, DWRITE_FONT_WEIGHT_NORMAL, 1);
     const int first = int(std::floor(pageShown_));
     for (int page = first; page <= first + 1; ++page)
@@ -615,6 +626,14 @@ void Launchpad::PaintPage(Canvas& c, const Theme& t, int page, float dx)
         if (std::abs(dx) < 1)
             hits_.push_back({at, int(i)});
     }
+    // A category's last slot: Add apps.
+    if (const size_t slot = Shown().size(); ShowsAddTile() && slot / size_t(std::max(1, grid_.perPage)) == size_t(page)) {
+        const D2D1_RECT_F cell = Cell(int(slot % size_t(std::max(1, grid_.perPage))));
+        const D2D1_RECT_F at = D2D1::RectF(cell.left + dx, cell.top, cell.right + dx, cell.bottom);
+        PaintAddAppsTile(c, t, at);
+        if (std::abs(dx) < 1)
+            hits_.push_back({at, kAddApps});
+    }
 }
 
 void Launchpad::PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int index, D2D1_RECT_F cell)
@@ -642,6 +661,7 @@ void Launchpad::PaintTile(Canvas& c, const Theme& t, const CatalogApp& app, int 
         PaintFolder(c, t, *folderApps, ir);
     else
         PaintIcon(c, t, app.id, ir);
+    PaintPickMark(c, t, app, index, ir);
     c.EndGroup();
     const bool allowTip = lifted_ < 0 && !menuOpen_ && !closing_ && !dragging_ && !loading_ && inlineEdit_ == InlineEdit::None &&
                           std::fabs(pageShown_ - float(page_)) <= 0.01f && OpenAmount(c.now) >= 1.f &&

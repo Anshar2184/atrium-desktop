@@ -729,7 +729,7 @@ void CheckWidgetStacking251()
     Require(p.desktopRaised && !p.showDesktop && !p.topmostFloor && p.after == chrome.hwnd, "app opens above raised desktop");
     p = ComputeWidgetStackPlan({bar, progmanDefView, bambu, sentinel}, mon1, bambu.hwnd, false, true);
     Require(p.desktopRaised && !p.showDesktop && !p.topmostFloor && p.after == bambu.hwnd, "exit race fg app below raised desktop");
-    // 6-8. topmostAnchors order/filter, multi-monitor Win+D, aboveDesktop skips iconic/toolwindow/helper WorkerW.
+    // 6-8. topmostAnchors order/filter, multi-monitor Win+D, the anchor is whatever is right above the desktop.
     const StackWindow uiAccessWin = MakeStackWin(30, L"UIAccess", mon1, false, true), barInput = MakeStackWin(32, L"AtriumBar", mon1, false, true);
     const StackWindow pipWin = MakeStackWin(33, L"PiP", mon1, false, true);
     StackWindow barVisual = MakeStackWin(31, L"AtriumBarVisual", mon1, false, true), cloakedTop = MakeStackWin(34, L"CloakedTop", mon1, false, true);
@@ -740,11 +740,35 @@ void CheckWidgetStacking251()
                                false, false);
     Require(p.topmostAnchors == std::vector<HWND>{pipWin.hwnd, barInput.hwnd, barVisual.hwnd, uiAccessWin.hwnd}, "topmostAnchors order and filter");
     p = ComputeWidgetStackPlan({bar, appMon2, progmanDefView, sentinel}, mon1, appMon2.hwnd, false, false);
-    Require(p.showDesktop && p.topmostFloor, "multi-monitor Win+D on mon1 while fg on mon2");
+    Require(!p.topmostFloor && p.after == appMon2.hwnd, "Win+D, fg an app on mon2: no topmost band, right above the desktop");
     StackWindow iconicApp = MakeStackWin(40, L"IconicApp", mon1), toolWin = MakeStackWin(41, L"ToolWin", mon1, false);
     iconicApp.iconic = toolWin.toolwindow = true;
     p = ComputeWidgetStackPlan({bar, iconicApp, toolWin, aux, progmanDefView}, mon1, progmanDefView.hwnd, false, false);
-    Require(!p.desktopRaised && !p.showDesktop && p.after == HWND_TOP, "aboveDesktop skips iconic, toolwindow, helper WorkerW");
+    Require(!p.desktopRaised && !p.showDesktop && p.after == aux.hwnd, "right above the desktop, whatever the window above it is");
+}
+
+// Minimizing / restoring windows: the widgets stay right above the desktop host, never over any window.
+void CheckWidgetStackingMinimize()
+{
+    const RECT mon1{0, 0, 2560, 1440};
+    const StackWindow bar = MakeStackWin(1, L"AtriumBar", mon1, false, true);
+    StackWindow progman = MakeStackWin(20, L"Progman", mon1, false), sentinel{reinterpret_cast<HWND>(21), L"AtriumWidgetsLayerHelper", {}};
+    progman.hasDefView = sentinel.sentinel = true;
+    StackWindow chrome = MakeStackWin(23, L"Chrome_WidgetWin_1", mon1), tool = MakeStackWin(24, L"ToolApp", mon1), restoring = chrome;
+    StackWindow owned = MakeStackWin(25, L"OwnedApp", mon1), hiddenTop = MakeStackWin(26, L"HiddenTop", mon1, false, true);
+    tool.toolwindow = owned.owned = restoring.iconic = true;
+    hiddenTop.visible = false;
+
+    // Restoring from the strip: the foreground app is still iconic. Not Show desktop (log of 2026-11-30 11:37).
+    auto p = ComputeWidgetStackPlan({bar, progman, restoring, sentinel}, mon1, restoring.hwnd, false, true);
+    Require(!p.showDesktop && !p.topmostFloor && p.after == HWND_TOP, "restoring app in front: no topmost band");
+    p = ComputeWidgetStackPlan({bar, chrome, tool, sentinel, progman}, mon1, progman.hwnd, false, false);
+    Require(!p.topmostFloor && p.after == tool.hwnd, "tool window left on screen stays above the widgets");
+    p = ComputeWidgetStackPlan({bar, owned, sentinel, progman}, mon1, progman.hwnd, false, false);
+    Require(!p.topmostFloor && p.after == owned.hwnd, "owned window left on screen stays above the widgets");
+    // A hidden topmost window is never the anchor (the widget would become topmost).
+    p = ComputeWidgetStackPlan({hiddenTop, chrome, sentinel, progman}, mon1, chrome.hwnd, false, false);
+    Require(p.after == chrome.hwnd && p.aboveDesktop == std::vector<HWND>{chrome.hwnd}, "hidden topmost window ends the candidates");
 }
 } // namespace
 
@@ -766,6 +790,7 @@ int main(int argc, char** argv)
     CheckNotificationQuietState();
     CheckWidgetStacking();
     CheckWidgetStacking251();
+    CheckWidgetStackingMinimize();
     CheckNotificationWithdrawAndMerge();
     if (g_failed)
         return 1;

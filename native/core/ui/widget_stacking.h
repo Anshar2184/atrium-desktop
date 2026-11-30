@@ -25,6 +25,9 @@ struct WidgetStackPlan {
     bool topmostFloor = false;
     // Visible, non-cloaked, non-widget, non-desktop WS_EX_TOPMOST windows ordered backmost-to-frontmost.
     std::vector<HWND> topmostAnchors;
+    // The non-topmost windows right above the desktop host, nearest first (widgets and their helpers
+    // skipped): the widgets go below the first that accepts them, so directly above the desktop.
+    std::vector<HWND> aboveDesktop;
 };
 
 WidgetStackPlan ComputeWidgetStackPlan(const std::vector<StackWindow>& windows, const RECT& monitorRect, HWND fgRoot, bool fgIsOurs, bool wasShowDesktop);

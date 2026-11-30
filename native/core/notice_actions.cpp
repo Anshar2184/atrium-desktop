@@ -2,12 +2,15 @@
 
 #include "desktop_helpers.h"
 #include "localization.h"
+#include "log.h"
 #include "shell/shell_launch.h"
 #include "shell/task_model.h"
 #include "shell/tray_model.h"
 #include "shell/wechat_source.h"
 #include "ui/notifications.h"
 #include "win32_path.h"
+
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <array>
@@ -83,6 +86,19 @@ bool LaunchNoticeApp(const std::wstring& aumid)
     req.kind = isDrivePath ? LaunchTargetKind::Executable : LaunchTargetKind::AppUserModelId;
     req.privilege = LaunchPrivilege::ShellDefault;
     return ShellLaunch(req).outcome == LaunchOutcome::Succeeded;
+}
+
+// An app closed to its tray icon ignores a bare activation of its AUMID: show its hidden main
+// window instead (#160, EffishMail).
+bool ShowHiddenAppWindow(const std::wstring& exe)
+{
+    const HWND h = exe.empty() ? nullptr : detail::FindHiddenMainWindowForExe(exe);
+    if (!h)
+        return false;
+    ShowWindowAsync(h, IsIconic(h) ? SW_RESTORE : SW_SHOW);
+    TaskModel::ActivateWindow(h);
+    Log(L"notify: showed the hidden window of %s", PathFindFileNameW(exe.c_str()));
+    return true;
 }
 
 } // namespace
@@ -197,14 +213,14 @@ bool RunNoticeAction(const NoticeActionEnv& env, const Notice& n)
             // A non-hosted MSIX record-only icon (overflow closed, no live UIA runtimeId) cannot be
             // clicked directly without popping Explorer's overflow; activate its AUMID first instead.
             if (trayIcon->hostKey.empty() && trayIcon->runtimeId.empty() && !trayIcon->flashing && aumid.find(L'!') != std::wstring::npos &&
-                LaunchNoticeApp(aumid))
+                (ShowHiddenAppWindow(trayIcon->exe) || LaunchNoticeApp(aumid)))
                 return true;
             env.tray->OpenIcon(*trayIcon);
         }
         return true;
     case NoticeAppRoute::ShowAppWindow: ShowNoticeAppTarget(env.tasks, appTaskKey, n.pid); return true;
     case NoticeAppRoute::ActivateAumid:
-    case NoticeAppRoute::ShellOpen: return LaunchNoticeApp(aumid);
+    case NoticeAppRoute::ShellOpen: return (trayIcon && ShowHiddenAppWindow(trayIcon->exe)) || LaunchNoticeApp(aumid);
     }
     return true;
 }

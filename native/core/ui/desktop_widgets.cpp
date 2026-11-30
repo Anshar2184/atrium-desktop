@@ -189,6 +189,16 @@ void DesktopWidgets::SetOnRight(bool onRight)
             Place(*w, true);
 }
 
+void DesktopWidgets::SetStageSide(int side)
+{
+    if (side == stageSide_)
+        return;
+    stageSide_ = side;
+    if (enabled_)
+        for (auto& w : widgets_)
+            Place(*w, true);
+}
+
 void DesktopWidgets::SetBarEdge(BarEdge edge)
 {
     if (edge == barEdge_)

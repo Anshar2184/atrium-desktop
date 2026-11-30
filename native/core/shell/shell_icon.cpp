@@ -3,6 +3,7 @@
 #include "shell/shell_icon.h"
 
 #include <windows.h>
+#include <appmodel.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -13,7 +14,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
+#include <cwctype>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace atrium {
@@ -549,10 +552,163 @@ bool LoadShellLinkImage(const std::wstring& parsingName, const ShellLinkInfo& li
     return true;
 }
 
+int PickUnplatedAsset(const std::vector<std::wstring>& names, const std::wstring& base, int sizePx)
+{
+    const std::wstring prefix = base + L".";
+    int best = -1, bestRank = 0, bestSize = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+        const std::wstring& n = names[i];
+        if (n.size() <= prefix.size() || _wcsnicmp(n.c_str(), prefix.c_str(), prefix.size()) != 0 || !HasExtension(n, L".png"))
+            continue;
+        std::wstring q = n.substr(prefix.size());
+        std::ranges::transform(q, q.begin(), [](wchar_t c) { return wchar_t(towlower(c)); });
+        if (q.find(L"contrast-") != std::wstring::npos)
+            continue;
+        const int rank = q.find(L"altform-unplated") != std::wstring::npos ? 2 : q.find(L"altform-lightunplated") != std::wstring::npos ? 1 : 0;
+        const size_t at = q.find(L"targetsize-");
+        if (rank == 0 || at == std::wstring::npos)
+            continue;
+        const int size = _wtoi(q.c_str() + at + 11);
+        if (size <= 0)
+            continue;
+        // Higher rank first; then a size that covers sizePx, the smallest such; else the largest.
+        const auto better = [&] {
+            if (best < 0 || rank != bestRank)
+                return best < 0 || rank > bestRank;
+            const bool covers = size >= sizePx, bestCovers = bestSize >= sizePx;
+            if (covers != bestCovers)
+                return covers;
+            return covers ? size < bestSize : size > bestSize;
+        };
+        if (better())
+            best = int(i), bestRank = rank, bestSize = size;
+    }
+    return best;
+}
+
+namespace {
+
+std::wstring PackageInstallPath(const std::wstring& family)
+{
+    UINT32 count = 0, bufferLength = 0;
+    if (GetPackagesByPackageFamily(family.c_str(), &count, nullptr, &bufferLength, nullptr) != ERROR_INSUFFICIENT_BUFFER || count == 0)
+        return {};
+    std::vector<PWSTR> fullNames(count);
+    std::vector<wchar_t> buffer(bufferLength);
+    if (GetPackagesByPackageFamily(family.c_str(), &count, fullNames.data(), &bufferLength, buffer.data()) != ERROR_SUCCESS || count == 0)
+        return {};
+    UINT32 pathLength = 0;
+    if (GetPackagePathByFullName(fullNames[0], &pathLength, nullptr) != ERROR_INSUFFICIENT_BUFFER)
+        return {};
+    std::wstring path(pathLength, L'\0');
+    if (GetPackagePathByFullName(fullNames[0], &pathLength, path.data()) != ERROR_SUCCESS)
+        return {};
+    path.resize(wcslen(path.c_str()));
+    return path;
+}
+
+std::string ReadSmallFile(const std::wstring& path)
+{
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return {};
+    LARGE_INTEGER size{};
+    std::string data;
+    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 4 * 1024 * 1024) {
+        data.resize(size_t(size.QuadPart));
+        DWORD read = 0;
+        if (!ReadFile(f, data.data(), DWORD(data.size()), &read, nullptr))
+            read = 0;
+        data.resize(read);
+    }
+    CloseHandle(f);
+    return data;
+}
+
+// The value of attribute `name` (any namespace prefix) inside the element text `element`.
+std::string AttributeOf(const std::string& element, const std::string& name)
+{
+    for (size_t at = element.find(name + "=\""); at != std::string::npos; at = element.find(name + "=\"", at + 1)) {
+        const char before = at ? element[at - 1] : ' ';
+        if (before != ' ' && before != ':' && before != '\t' && before != '\r' && before != '\n')
+            continue;
+        const size_t start = at + name.size() + 2, end = element.find('"', start);
+        return end == std::string::npos ? std::string{} : element.substr(start, end - start);
+    }
+    return {};
+}
+
+// The Square44x44Logo (else Square150x150Logo) of the <Application Id="appId"> in AppxManifest.xml.
+std::wstring ManifestLogo(const std::string& manifest, const std::wstring& appId)
+{
+    for (size_t at = manifest.find("<Application "); at != std::string::npos; at = manifest.find("<Application ", at + 1)) {
+        const size_t end = manifest.find("</Application>", at);
+        const std::string app = manifest.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        const std::string id = AttributeOf(app.substr(0, app.find('>')), "Id");
+        if (id.empty() || _wcsicmp(std::wstring(id.begin(), id.end()).c_str(), appId.c_str()) != 0)
+            continue;
+        std::string logo = AttributeOf(app, "Square44x44Logo");
+        if (logo.empty())
+            logo = AttributeOf(app, "Square150x150Logo");
+        const int n = MultiByteToWideChar(CP_UTF8, 0, logo.data(), int(logo.size()), nullptr, 0);
+        std::wstring wide(size_t(std::max(n, 0)), L'\0');
+        if (n > 0)
+            MultiByteToWideChar(CP_UTF8, 0, logo.data(), int(logo.size()), wide.data(), n);
+        return wide;
+    }
+    return {};
+}
+
+} // namespace
+
+bool LoadUnplatedPackageIcon(const std::wstring& aumid, int sizePx, IconImage& out)
+{
+    const size_t bang = aumid.find(L'!');
+    if (bang == std::wstring::npos || bang == 0 || sizePx <= 0)
+        return false;
+    const std::wstring root = PackageInstallPath(aumid.substr(0, bang));
+    if (root.empty())
+        return false;
+    std::wstring logo = ManifestLogo(ReadSmallFile(root + L"\\AppxManifest.xml"), aumid.substr(bang + 1));
+    if (logo.empty())
+        return false;
+    std::ranges::replace(logo, L'/', L'\\');
+    const size_t slash = logo.find_last_of(L'\\');
+    const std::wstring dir = root + L"\\" + (slash == std::wstring::npos ? std::wstring{} : logo.substr(0, slash + 1));
+    std::wstring base = slash == std::wstring::npos ? logo : logo.substr(slash + 1);
+    if (const size_t dot = base.find_last_of(L'.'); dot != std::wstring::npos)
+        base.resize(dot);
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW fd{};
+    HANDLE find = FindFirstFileExW((dir + base + L".*.png").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (find == INVALID_HANDLE_VALUE)
+        return false;
+    do
+        names.emplace_back(fd.cFileName);
+    while (FindNextFileW(find, &fd));
+    FindClose(find);
+    const int pick = PickUnplatedAsset(names, base, sizePx);
+    if (pick < 0)
+        return false;
+    const std::string bytes = ReadSmallFile(dir + names[size_t(pick)]);
+    std::vector<uint8_t> data(bytes.begin(), bytes.end());
+    winrt::com_ptr<IWICImagingFactory> wic;
+    if (data.empty() || FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put()))) ||
+        !DecodeWicSquareImage(wic.get(), data, sizePx, out))
+        return false;
+    out = ApplySquircleMaskIfFullBleed(out);
+    return true;
+}
+
 bool LoadShellImage(const std::wstring& parsingName, int sizePx, IconImage& out, bool thumbnail)
 {
     if (parsingName.empty() || sizePx <= 0)
         return false;
+    // A packaged app: its unplated icon, as Windows' taskbar draws it (#245).
+    if (constexpr std::wstring_view kApps = L"shell:AppsFolder\\"; !thumbnail && parsingName.size() > kApps.size() &&
+                                                                   _wcsnicmp(parsingName.c_str(), kApps.data(), kApps.size()) == 0 &&
+                                                                   LoadUnplatedPackageIcon(parsingName.substr(kApps.size()), sizePx, out))
+        return true;
     if (!thumbnail && !IsVirtualShellTarget(parsingName)) {
         if (IsLink(parsingName))
             return LoadShellLinkImage(parsingName, ReadShellLinkInfo(parsingName), sizePx, out);

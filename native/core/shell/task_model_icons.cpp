@@ -11,6 +11,7 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,8 @@ namespace atrium::detail {
 namespace {
 
 constexpr ULONGLONG kRetryFailedIconMs = 10000;
+// A --app=<url> window shows the browser's icon until its page has set its own: looked at again a few times.
+constexpr ULONGLONG kWebIconRecheckMs[] = {1500, 4000, 10000, 30000};
 constexpr size_t kMaxIconCacheBytes = 16 * 1024 * 1024;
 constexpr size_t kMaxIconCacheEntries = 512;
 
@@ -50,6 +53,7 @@ struct Job {
     std::wstring sig, aumid, pinPath, exePath, relaunchIcon, relaunchName;
     bool webApp = false;
     std::vector<HWND> hwnds;
+    size_t recheck = 0; // web window icon looks so far
 };
 
 struct IconEntry {
@@ -96,31 +100,45 @@ bool TryWindowIcons(const std::vector<HWND>& hwnds, int size, IconImage& out)
     return false;
 }
 
+// The window's own icon when it is not the exe's (a web app's page icon, a launcher's app).
+bool TryWindowDiffIcon(const Job& job, const IconImage& exeImg, IconImage& out)
+{
+    IconImage rawWin;
+    const int minSide = job.webApp ? 16 : 24;
+    if (job.hwnds.empty() || !TaskWindowDirectIcon(job.hwnds[0], job.size, rawWin) || rawWin.width < minSide || rawWin.height < minSide)
+        return false;
+    IconImage winImg = ApplySquircleMaskIfFullBleed(FitToSquare(rawWin, job.size));
+    if (!ImagesVisuallyDifferent(winImg, exeImg))
+        return false;
+    out = std::move(winImg);
+    return true;
+}
+
 bool TryExeOrWindowDiffIcon(const Job& job, IconImage& out)
 {
     IconImage exeImg;
     if (!LoadShellImage(job.exePath, job.size, exeImg))
         return false;
-    if (!job.hwnds.empty() && (job.pinPath.empty() || job.webApp)) {
-        IconImage rawWin;
-        const int minSide = job.webApp ? 16 : 24;
-        if (TaskWindowDirectIcon(job.hwnds[0], job.size, rawWin) && rawWin.width >= minSide && rawWin.height >= minSide) {
-            IconImage winImg = ApplySquircleMaskIfFullBleed(FitToSquare(rawWin, job.size));
-            if (ImagesVisuallyDifferent(winImg, exeImg)) {
-                out = std::move(winImg);
-                return true;
-            }
-        }
-    }
+    if ((job.pinPath.empty() || job.webApp) && TryWindowDiffIcon(job, exeImg, out))
+        return true;
     out = std::move(exeImg);
     return true;
 }
 
-bool LoadIconForJob(const Job& job, IconImage& img)
+// hostOnly: a --app=<url> window that got the browser's icon, its page's not set yet.
+bool LoadIconForJob(const Job& job, IconImage& img, bool& hostOnly)
 {
+    hostOnly = false;
     if (LoadAtriumIcon(job.exePath, job.size, img))
         return true;
-    if (!job.relaunchIcon.empty()) {
+    const bool siteWindow = job.webApp && !job.hwnds.empty() && IsHostRelaunchIcon(job.relaunchIcon);
+    if (siteWindow) {
+        IconImage exeImg;
+        if (LoadShellImage(job.exePath, job.size, exeImg) && TryWindowDiffIcon(job, exeImg, img))
+            return true;
+        hostOnly = true;
+    }
+    if (!job.relaunchIcon.empty() && !siteWindow) {
         std::wstring iconPath;
         int iconIndex = 0;
         if (ParseIconResource(job.relaunchIcon, iconPath, iconIndex) && LoadIconResourceImage(iconPath, iconIndex, job.size, img))
@@ -263,6 +281,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
+    std::vector<std::pair<ULONGLONG, Job>> later_; // (due, job): web window icons looked at again
     std::unordered_map<IconKey, IconEntry, IconKeyHash> icons_;
     std::unordered_set<std::wstring> liveIconKeys_;
     std::unordered_map<std::wstring, int> latestIconSize_;
@@ -303,9 +322,26 @@ private:
             Job job;
             {
                 std::unique_lock g(mutex_);
-                cv_.wait(g, [&] { return stop_ || !jobs_.empty(); });
-                if (stop_)
-                    return;
+                for (;;) {
+                    if (stop_)
+                        return;
+                    const ULONGLONG now = GetTickCount64();
+                    ULONGLONG next = 0;
+                    std::erase_if(later_, [&](auto& due) {
+                        if (due.first > now) {
+                            next = next ? std::min(next, due.first) : due.first;
+                            return false;
+                        }
+                        jobs_.push_back(std::move(due.second));
+                        return true;
+                    });
+                    if (!jobs_.empty())
+                        break;
+                    if (next)
+                        cv_.wait_for(g, std::chrono::milliseconds(next - now));
+                    else
+                        cv_.wait(g);
+                }
                 job = std::move(jobs_.front());
                 jobs_.pop_front();
                 if (!liveIconKeys_.contains(job.key)) {
@@ -348,7 +384,8 @@ private:
         IconImage img;
         LARGE_INTEGER t0{}, t1{}, f{};
         QueryPerformanceCounter(&t0);
-        const bool ok = LoadIconForJob(job, img);
+        bool hostOnly = false;
+        const bool ok = LoadIconForJob(job, img, hostOnly);
         QueryPerformanceCounter(&t1);
         QueryPerformanceFrequency(&f);
         if (!ok)
@@ -377,6 +414,11 @@ private:
             }
             if (changed)
                 readyIcons_.push_back(job.key);
+            if (hostOnly && job.recheck < std::size(kWebIconRecheckMs)) {
+                Job again = job;
+                ++again.recheck;
+                later_.emplace_back(GetTickCount64() + kWebIconRecheckMs[job.recheck], std::move(again));
+            }
             PruneIcons();
         }
         if (changed)

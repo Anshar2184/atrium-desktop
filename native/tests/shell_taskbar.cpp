@@ -179,6 +179,12 @@ bool TestWebAppAndLauncherMatching()
         std::fprintf(stderr, "FAIL: shell_taskbar ParseIconResource check failed\n");
         return false;
     }
+    if (!atrium::IsHostRelaunchIcon(L"") || !atrium::IsHostRelaunchIcon(L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe,0") ||
+        !atrium::IsHostRelaunchIcon(L"\"C:\\Users\\u\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Edge Profile.ico\",0") ||
+        atrium::IsHostRelaunchIcon(L"\"C:\\Users\\u\\Web Applications\\_crx_abc\\WhatsApp.ico\",0")) {
+        std::fprintf(stderr, "FAIL: shell_taskbar IsHostRelaunchIcon check failed\n");
+        return false;
+    }
 
     const std::wstring kso = L"C:\\Users\\u\\AppData\\Local\\Kingsoft\\WPS Office\\ksolaunch.exe";
     const std::wstring wpsVer = L"C:\\Users\\u\\AppData\\Local\\Kingsoft\\WPS Office\\12.1.0.1234\\office6\\wps.exe";
