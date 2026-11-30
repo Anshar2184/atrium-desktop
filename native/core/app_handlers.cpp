@@ -138,8 +138,12 @@ void HandleWinKeyMessage(WPARAM w)
     } else if (const RECT r = bar->BarRect(); GameInFront(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST)) && bar->RevealOverGame()) {
         Log(L"winkey: the bar over a game");
     } else {
-        g_app.activeBar = bar;
         HWND fg = GetForegroundWindow();
+        if (IsSystemStartMenuWindow(fg)) {
+            Log(L"winkey: system start menu is foreground; not opening Atrium start");
+            return;
+        }
+        g_app.activeBar = bar;
         {
             ForegroundAttach attach(fg);
             if (g_app.displaySettings.startWithBar)

@@ -33,8 +33,9 @@ namespace widget_detail {
 inline constexpr float kMargin = 24;
 inline constexpr float kGrip = 30; // DIP: the corner that resizes a widget when dragged
 inline constexpr double kGlideMs = 240;
-inline constexpr UINT_PTR kTickTimer = 1, kGlideTimer = 3, kSafetyTimer = 4, kCaretTimer = 5, kSaveTimer = 6;
+inline constexpr UINT_PTR kTickTimer = 1, kGlideTimer = 3, kSafetyTimer = 4, kCaretTimer = 5, kSaveTimer = 6, kRestackFollowupTimer = 7;
 inline constexpr UINT kCaretMs = 530, kSaveMs = 800;
+inline constexpr UINT kSafetyNormalMs = 3000, kSafetyShowDesktopMs = 250, kFollowupFirstMs = 40, kFollowupSecondMs = 140;
 inline constexpr ULONGLONG kPhotoMs = 10 * 60 * 1000; // a new photo every ten minutes
 inline constexpr size_t kMaxNoteText = 8192, kMaxReminderText = 512;
 inline constexpr const wchar_t* kHostClass = L"AtriumWidgetsHost";

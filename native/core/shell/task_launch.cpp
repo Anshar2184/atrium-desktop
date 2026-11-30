@@ -17,13 +17,11 @@
 #include <winrt/base.h>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -49,29 +47,6 @@ std::wstring QuoteArg(const std::wstring& arg)
     return out.append(bs * 2, L'\\') + L'"';
 }
 
-bool IsAsciiWs(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; }
-
-std::string XmlAttr(std::string_view tag, std::string_view ltag, std::string_view name)
-{
-    for (size_t a = ltag.find(name); a != std::string_view::npos; a = ltag.find(name, a + 1)) {
-        if (!a || !IsAsciiWs(ltag[a - 1]))
-            continue;
-        size_t v = a + name.size();
-        while (v < ltag.size() && IsAsciiWs(ltag[v]))
-            ++v;
-        if (v >= ltag.size() || ltag[v] != '=')
-            continue;
-        ++v;
-        while (v < ltag.size() && IsAsciiWs(ltag[v]))
-            ++v;
-        if (v < ltag.size() && (ltag[v] == '"' || ltag[v] == '\'')) {
-            const size_t q = tag.find(ltag[v], v + 1);
-            return q == std::string_view::npos ? std::string() : std::string(tag.substr(v + 1, q - v - 1));
-        }
-    }
-    return {};
-}
-
 // Whether a program shows a window of its own (any visible, unowned, ordinary one).
 bool ShowsAppWindow(const std::wstring& exe)
 {
@@ -82,7 +57,17 @@ bool ShowsAppWindow(const std::wstring& exe)
     EnumWindows(
         [](HWND h, LPARAM l) -> BOOL {
             auto& k = *reinterpret_cast<Look*>(l);
-            if (!IsWindowVisible(h) || GetWindow(h, GW_OWNER) || (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+            if (IsWindowVisible(h) == FALSE)
+                return TRUE;
+            const DWORD style = static_cast<DWORD>(GetWindowLongW(h, GWL_STYLE));
+            const DWORD ex = static_cast<DWORD>(GetWindowLongW(h, GWL_EXSTYLE));
+            const bool owned = GetWindow(h, GW_OWNER) != nullptr;
+            DWORD cloaked = 0;
+            DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+            RECT r{};
+            if (!GetWindowRect(h, &r))
+                return TRUE;
+            if (!IsVisibleAppWindowCandidate(style, ex, owned, cloaked != 0, r.right - r.left, r.bottom - r.top))
                 return TRUE;
             DWORD pid = 0;
             GetWindowThreadProcessId(h, &pid);
@@ -108,6 +93,7 @@ HWND FindHiddenMainWindowForExe(const std::wstring& exe)
     EnumWindows(
         [](HWND h, LPARAM l) -> BOOL {
             auto& k = *reinterpret_cast<Look*>(l);
+            const DWORD style = static_cast<DWORD>(GetWindowLongW(h, GWL_STYLE));
             const DWORD ex = static_cast<DWORD>(GetWindowLongW(h, GWL_EXSTYLE));
             const bool owned = GetWindow(h, GW_OWNER) != nullptr;
             const bool visible = IsWindowVisible(h) != FALSE;
@@ -118,7 +104,7 @@ HWND FindHiddenMainWindowForExe(const std::wstring& exe)
             GetClassNameW(h, cls, ARRAYSIZE(cls));
             wchar_t title[512] = {};
             InternalGetWindowText(h, title, ARRAYSIZE(title));
-            if (!IsHiddenMainWindowCandidate(visible, owned, ex, enabled, cloaked != 0, title, cls))
+            if (!IsHiddenMainWindowCandidate(visible, owned, style, ex, enabled, cloaked != 0, title, cls))
                 return TRUE;
             DWORD pid = 0;
             GetWindowThreadProcessId(h, &pid);
@@ -127,8 +113,7 @@ HWND FindHiddenMainWindowForExe(const std::wstring& exe)
             if (!p || _wcsicmp(TaskProcessImagePath(p.get()).c_str(), k.exe->c_str()) != 0 || !GetWindowRect(h, &r))
                 return TRUE;
             k.hwnds.push_back(h);
-            k.candidates.push_back(
-                {r, static_cast<DWORD>(GetWindowLongW(h, GWL_STYLE)), ex, owned, enabled, cloaked != 0, title[0] != L'\0', IsSystemHelperWindowClass(cls)});
+            k.candidates.push_back({r, style, ex, owned, enabled, cloaked != 0, title[0] != L'\0', IsSystemHelperWindowClass(cls)});
             return TRUE;
         },
         reinterpret_cast<LPARAM>(&look));
@@ -203,7 +188,7 @@ private:
                 if (!started || stop_ || gen_ != gen)
                     continue;
             }
-            if (WaitForWindow(lk, job.exe, gen, 15))
+            if (WaitForWindow(lk, job.exe, gen, 30))
                 continue;
             lk.unlock();
             if (HWND h = FindHiddenMainWindowForExe(job.exe)) {
@@ -254,28 +239,7 @@ std::wstring PackagedAumidForExe(const std::wstring& exe)
     ReadFile(file, xml.data(), DWORD(xml.size()), &got, nullptr);
     CloseHandle(file);
     xml.resize(got);
-    auto lowerA = [](std::string s) {
-        for (char& ch : s)
-            ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
-        return s;
-    };
-    const std::string lx = lowerA(xml), lrel = lowerA(winrt::to_string(exe.substr(end + 1)));
-    std::string id;
-    for (size_t p = lx.find("<application"); p != std::string::npos; p = lx.find("<application", p + 12)) {
-        if (p + 12 >= lx.size() || !IsAsciiWs(lx[p + 12]))
-            continue;
-        const size_t close = lx.find('>', p);
-        if (close == std::string::npos)
-            break;
-        const std::string_view tag(xml.data() + p, close - p), ltag(lx.data() + p, close - p);
-        const std::string executable = lowerA(XmlAttr(tag, ltag, "executable")), appId = XmlAttr(tag, ltag, "id");
-        if (id.empty())
-            id = appId;
-        if (!executable.empty() && executable == lrel) {
-            id = appId;
-            break;
-        }
-    }
+    const std::string id = SelectPackagedAppIdFromManifest(xml, winrt::to_string(exe.substr(end + 1)));
     return id.empty() ? std::wstring() : family + L"!" + std::wstring(winrt::to_hstring(id));
 }
 

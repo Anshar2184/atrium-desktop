@@ -14,18 +14,23 @@ struct StackWindow {
     RECT rect{};
     bool visible = false, cloaked = false, iconic = false, topmost = false, toolwindow = false;
     bool owned = false, appWindow = false, clickThrough = false, hasCaption = false, hasTitle = false;
-    bool hasDefView = false, ours = false, widget = false;
+    bool hasDefView = false, ours = false, widget = false, sentinel = false;
 };
 
 struct WidgetStackPlan {
     HWND after = HWND_BOTTOM, lowestApp = nullptr, desktopHost = nullptr;
     std::wstring desktopClass, lowestClass;
     bool showDesktop = false;
+    bool desktopRaised = false;
+    bool topmostFloor = false;
+    // Visible, non-cloaked, non-widget, non-desktop WS_EX_TOPMOST windows ordered backmost-to-frontmost.
+    std::vector<HWND> topmostAnchors;
 };
 
 WidgetStackPlan ComputeWidgetStackPlan(const std::vector<StackWindow>& windows, const RECT& monitorRect, HWND fgRoot, bool fgIsOurs, bool wasShowDesktop);
 std::wstring WindowClassOf(HWND h);
-std::vector<StackWindow> CollectStackSnapshot(const std::vector<HWND>& widgetHwnds);
-void ApplyWidgetZOrder(const std::vector<HWND>& widgetHwnds, const WidgetStackPlan& plan, DWORD& swpErr);
+std::vector<StackWindow> CollectStackSnapshot(const std::vector<HWND>& widgetHwnds, HWND sentinelHwnd = nullptr);
+void ApplyWidgetZOrder(const std::vector<HWND>& widgetHwnds, const WidgetStackPlan& plan, HWND topmostFloorHwnd, DWORD& swpErr,
+                       bool* restoredVisibility = nullptr);
 
 } // namespace atrium

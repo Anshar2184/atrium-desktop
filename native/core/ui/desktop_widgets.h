@@ -1,8 +1,9 @@
 // Desktop widgets after macOS's (Sonoma and later): pieces of the bar's glass
 // on the desktop, in a grid on the selected desktop display whose halves hug its edges. They
-// stand just above the desktop, under every window, always clear glass with
-// its ink and a few of macOS's colours (widget_faces). Widgets never become
-// topmost. Drag one to move it (it snaps to the
+// stand just above the desktop, below normal windows; during Show Desktop they
+// sit at the bottom of the topmost band (above the raised desktop, below bars,
+// menus, and popups), always clear glass with its ink and a few of macOS's
+// colours (widget_faces). Drag one to move it (it snaps to the
 // grid), or by its bottom corner to resize it; right-click for its sizes, to
 // remove it or to add another. Notes and reminders take typing (the input
 // method too) after a click. The layout and the widgets' content are saved in
@@ -85,9 +86,12 @@ private:
     bool FreeCellNear(float col, float row, WidgetSize size, const Widget* except, int& outCol, int& outRow) const;
     void Place(Widget& w, bool glide);
     void Glide();
+    void PinSentinelBottom();
+    void ParkTopmostFloor();
+    void ScheduleRestackFollowup();
     void Restack();
     void OnDisplayChanged();
-    void LogRestackAnomaly(const WidgetStackPlan& plan, HWND fg, DWORD swpErr);
+    void LogRestackAnomaly(const WidgetStackPlan& plan, HWND fg, DWORD swpErr, bool transition, bool restoredVisibility);
     void Tick();
     bool IsOurs(HWND h) const;
     // Bottom corner grips: -1 on the left, 1 on the right, 0 outside either grip.
@@ -138,6 +142,8 @@ private:
 
     HINSTANCE instance_;
     HWND host_ = nullptr; // timers, the menu's owner
+    HWND zSentinel_ = nullptr; // dedicated invisible 0x0 bottom sentinel
+    HWND topmostFloor_ = nullptr; // dedicated invisible 0x0 topmost-band anchor
     HWINEVENTHOOK hook_ = nullptr, minHook_ = nullptr, showHook_ = nullptr, uncloakHook_ = nullptr;
     bool enabled_ = false;
     bool onRight_ = false;
@@ -165,6 +171,7 @@ private:
     std::thread photoWorker_;
     bool restackPosted_ = false;
     bool wasShowDesktop_ = false;
+    int restackFollowupStage_ = 0;
     ULONGLONG lastRestackLog_ = 0;
     std::wstring lastRestackSig_;
     // Only Restack may change a widget's place in the z-order: anything else
