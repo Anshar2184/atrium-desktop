@@ -73,7 +73,8 @@ ExtrasHost::ExtrasHost(HINSTANCE instance, AppCatalog& catalog, ForEachBar forBa
       launchpad_(instance, catalog),
       card_(instance),
       stackModel_(host_, WM_STACKS_READY),
-      stacks_(instance, stackModel_)
+      stacks_(instance, stackModel_),
+      lyricStrip_(instance)
 {
     card_.SetFeed(feed_);
     card_.onCommand = [this](MediaCommand command, int64_t positionUs) {
@@ -130,8 +131,14 @@ void ExtrasHost::Apply(const Settings& s, float radius)
         samplingActive_.reset();
         OnMedia(MediaSnapshot{}); // the entry and its card go with the setting
     }
+    const bool topBarOn = s.topLyricBar && s.nowPlayingLyrics;
+    const bool topChanged = topBarOn != topBarOn_;
+    topBarOn_ = topBarOn;
+    lyricStrip_.SetVisible(topBarOn);
     if (lyricsChanged && last_.active)
         OnMedia(last_); // the entry's lyrics follow the setting at once
+    if (topChanged && last_.active)
+        OnMedia(last_); // the strip picks up the current line immediately
     if (media_) {
         media_->SetFilter(s.nowPlayingShowPaused, s.nowPlayingAppMode, s.nowPlayingApps);
         UpdateSampling();
@@ -267,6 +274,10 @@ void ExtrasHost::OnMedia(const MediaSnapshot& snapshot)
         lyrics = std::move(m);
     }
     forBars_([&](Bar& bar) { bar.SetMusic(feed_, shown, tip, lyrics); });
+    if (topBarOn_) {
+        lyricStrip_.SetPlaying(playing);
+        lyricStrip_.SetLyrics(lyrics);
+    }
     if (changed)
         Log(L"now playing: entry %s", shown ? L"shown" : L"gone");
     card_.Update(snapshot);
@@ -311,6 +322,7 @@ bool ExtrasHost::AnyPopupVisible() const { return launchpad_.Visible() || card_.
 void ExtrasHost::Shutdown()
 {
     ClosePopups();
+    lyricStrip_.SetVisible(false);
     media_.reset();
 }
 

@@ -10,6 +10,7 @@
 #include "shell/media_session.h"
 #include "ui/folder_stack_popup.h"
 #include "ui/launchpad.h"
+#include "ui/lyric_strip.h"
 #include "ui/now_playing_card.h"
 
 #include <windows.h>
@@ -71,9 +72,10 @@ private:
     NowPlayingCard card_;
     FolderStackModel stackModel_;
     FolderStackPopup stacks_;
+    LyricStrip lyricStrip_;
     std::unique_ptr<MediaSessionWatcher> media_;
     MediaSnapshot last_;
-    bool musicOn_ = false, musicShown_ = false, lyricsOn_ = false, stacksOn_ = false, launchpadOn_ = false;
+    bool musicOn_ = false, musicShown_ = false, lyricsOn_ = false, topBarOn_ = false, stacksOn_ = false, launchpadOn_ = false;
     bool liveRhythm_ = false, stacksCached_ = false;
     std::optional<bool> samplingActive_;
     std::vector<std::wstring> lastFolderStacks_;

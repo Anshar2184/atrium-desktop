@@ -53,6 +53,7 @@ internal sealed partial class BarSettings
             ["showNowPlaying"] = ShowNowPlaying,
             ["nowPlayingShowPaused"] = NowPlayingShowPaused,
             ["nowPlayingLyrics"] = NowPlayingLyrics,
+            ["topLyricBar"] = TopLyricBar,
             ["nowPlayingMotion"] = NowPlayingMotion,
             ["nowPlayingRhythm"] = NowPlayingRhythm,
             ["nowPlayingAppMode"] = NowPlayingAppMode,
@@ -370,6 +371,7 @@ internal sealed partial class BarSettings
         s.ShowNowPlaying = Flag("showNowPlaying", f.ShowNowPlaying);
         s.NowPlayingShowPaused = Flag("nowPlayingShowPaused", f.NowPlayingShowPaused);
         s.NowPlayingLyrics = Flag("nowPlayingLyrics", f.NowPlayingLyrics);
+        s.TopLyricBar = Flag("topLyricBar", f.TopLyricBar);
         string motion = Str("nowPlayingMotion", f.NowPlayingMotion);
         s.NowPlayingMotion = motion is "off" or "subtle" or "vivid" ? motion : "normal";
         s.NowPlayingRhythm = Str("nowPlayingRhythm", f.NowPlayingRhythm) == "loop" ? "loop" : "live";

@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private Border? _npStage, _stStage, _lpStage;
     private Canvas? _npCanvas, _stCanvas, _lpCanvas;
     private ModuleScene? _npScene, _stScene, _lpScene;
-    private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _npLyricsSwitch, _stSwitch;
+    private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _npLyricsSwitch, _npTopBarSwitch, _stSwitch;
     private SegmentTrack? _lpLayout, _lpMaterial, _npMotion, _npRhythm, _stLayout, _stMax;
     private StackPanel? _stList, _stFileList;
     private TextBlock? _stCount, _stFileCount;
@@ -135,11 +135,15 @@ public sealed partial class MainWindow
         _npLyricsSwitch = Toggle("Show lyrics", "Now playing lyrics",
             "The playing track's lyrics in the entry (NetEase Cloud Music), a few characters at most, longer ones scroll.",
             (s, on) => s.NowPlayingLyrics = on);
+        _npTopBarSwitch = Toggle("Top lyric strip", "Top lyric strip",
+            "A thin strip along the screen's top edge shows the current lyric (NetEase Cloud Music), up to eight characters, longer ones scroll.",
+            (s, on) => s.TopLyricBar = on);
         _npMotion = Segments("nowplayingmotion", [("Off", "off"), ("Subtle", "subtle"), ("Standard", "normal"), ("Vivid", "vivid")],
             tag => CurrentSettings.NowPlayingMotion = tag);
         _npRhythm = Segments("nowplayingrhythm", [("Follows the music", "live"), ("Steady animation", "loop")],
             tag => CurrentSettings.NowPlayingRhythm = tag);
-        return Side("Now Playing", _npSwitch, _npPausedSwitch, _npLyricsSwitch, Row("Bars' rhythm", _npRhythm), Row("Bars' motion", _npMotion));
+        return Side("Now Playing", _npSwitch, _npPausedSwitch, _npLyricsSwitch, _npTopBarSwitch,
+                    Row("Bars' rhythm", _npRhythm), Row("Bars' motion", _npMotion));
     }
 
     private StackPanel BuildStacksSide()
@@ -273,6 +277,7 @@ public sealed partial class MainWindow
         _npSwitch?.IsOn = s.ShowNowPlaying;
         _npPausedSwitch?.IsOn = s.NowPlayingShowPaused;
         _npLyricsSwitch?.IsOn = s.NowPlayingLyrics;
+        _npTopBarSwitch?.IsOn = s.TopLyricBar;
         Check(_npMotion, MotionTags.Contains(s.NowPlayingMotion) ? s.NowPlayingMotion : "normal");
         Check(_npRhythm, s.NowPlayingRhythm == "loop" ? "loop" : "live");
         RefreshPlayers();

@@ -184,6 +184,7 @@ void ReadExtrasSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     flag(L"nowPlayingLyrics", s.nowPlayingLyrics);
+    flag(L"topLyricBar", s.topLyricBar);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
     str(L"nowPlayingRhythm", s.nowPlayingRhythm);
     str(L"nowPlayingAppMode", s.nowPlayingAppMode);
@@ -341,6 +342,7 @@ void WriteExtrasJson(const json::JsonObject& o, const Settings& s)
     flag(L"showNowPlaying", s.showNowPlaying);
     flag(L"nowPlayingShowPaused", s.nowPlayingShowPaused);
     flag(L"nowPlayingLyrics", s.nowPlayingLyrics);
+    flag(L"topLyricBar", s.topLyricBar);
     str(L"nowPlayingMotion", s.nowPlayingMotion);
     str(L"nowPlayingRhythm", s.nowPlayingRhythm);
     str(L"nowPlayingAppMode", s.nowPlayingAppMode);

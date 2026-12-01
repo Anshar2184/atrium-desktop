@@ -130,6 +130,7 @@ add_library(atrium_core_lib STATIC
     ui/ime_bubble.cpp
     ui/ime_bubble_model.cpp
     ui/launchpad.cpp
+    ui/lyric_strip.cpp
     ui/launchpad_categories_ui.cpp
     ui/launchpad_input.cpp
     ui/launchpad_drag.cpp
