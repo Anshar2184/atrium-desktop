@@ -9,9 +9,8 @@
 #include <winrt/Windows.Foundation.h>
 
 #include <algorithm>
-#include <atomic>
+#include <condition_variable>
 #include <cwctype>
-#include <thread>
 
 namespace json = winrt::Windows::Data::Json;
 
@@ -20,10 +19,8 @@ namespace atrium {
 namespace {
 
 // A GET over WinHTTP; direct: not through the system's proxy. The body, empty on failure.
-std::string GetBody(const std::wstring& url, const std::atomic_bool& quit, bool direct)
+std::string GetBody(const std::wstring& url, bool direct)
 {
-    if (quit.load())
-        return {};
     URL_COMPONENTS u{sizeof(u)};
     wchar_t host[256] = {}, path[2048] = {}, extra[256] = {};
     u.lpszHostName = host;
@@ -51,8 +48,6 @@ std::string GetBody(const std::wstring& url, const std::atomic_bool& quit, bool 
                             WINHTTP_NO_HEADER_INDEX) &&
         status == 200) {
         for (;;) {
-            if (quit.load())
-                break;
             DWORD n = 0;
             if (!WinHttpQueryDataAvailable(request, &n) || n == 0)
                 break;
@@ -70,33 +65,29 @@ std::string GetBody(const std::wstring& url, const std::atomic_bool& quit, bool 
     if (connect)
         WinHttpCloseHandle(connect);
     WinHttpCloseHandle(session);
-    return quit.load() ? std::string{} : body;
+    return body;
 }
 
-// The lyric of a track (its LRC text) from NetEase's own API, by its id.
+// The lyric of a track (its LRC text) from NetEase's own API, by its id; the answer's parser never
+// throws: a wrong shape is simply no lyric.
 std::wstring FetchLrc(const std::wstring& id)
 {
     // Directly first; then through the system's proxy (a network that only reaches out through it).
     const std::wstring url = L"https://music.163.com/api/song/lyric?id=" + id + L"&lv=-1&kv=-1&tv=-1";
-    std::atomic_bool quit{false};
-    std::string body = GetBody(url, quit, true);
+    std::string body = GetBody(url, true);
     if (body.empty())
-        body = GetBody(url, quit, false);
+        body = GetBody(url, false);
     if (body.empty())
         return {};
-    try {
-        const json::JsonValue v = json::JsonValue::Parse(winrt::to_hstring(body)); // the API answers UTF-8
-        if (v.ValueType() == json::JsonValueType::Object) {
-            json::JsonObject o = v.GetObjectW();
-            if (o.HasKey(L"lrc")) {
-                json::JsonObject lrc = o.GetNamedObject(L"lrc");
-                if (lrc.HasKey(L"lyric"))
-                    return std::wstring(lrc.GetNamedString(L"lyric").c_str());
-            }
-        }
-    } catch (...) {
-    }
-    return {};
+    json::JsonObject o;
+    if (!json::JsonObject::TryParse(winrt::to_hstring(body), o)) // the API answers UTF-8
+        return {};
+    if (!o.HasKey(L"lrc") || o.GetNamedValue(L"lrc").ValueType() != json::JsonValueType::Object)
+        return {};
+    const json::JsonObject lrc = o.GetNamedObject(L"lrc");
+    if (!lrc.HasKey(L"lyric") || lrc.GetNamedValue(L"lyric").ValueType() != json::JsonValueType::String)
+        return {};
+    return std::wstring(lrc.GetNamedString(L"lyric"));
 }
 
 bool TimeTag(const wchar_t*& s, int64_t& us)
@@ -175,43 +166,43 @@ std::shared_ptr<const LyricDoc> ParseLrc(const std::wstring& lrc)
     return doc->lines.empty() ? nullptr : doc;
 }
 
-} // namespace
-
-int LyricDoc::LineAt(int64_t positionUs) const
+// The track's id as the API wants it: its digits only.
+std::wstring IdOf(const std::wstring& trackId)
 {
-    if (lines.empty())
-        return -1;
-    size_t lo = 0, hi = lines.size();
-    while (lo < hi) {
-        const size_t mid = (lo + hi) / 2;
-        if (lines[mid].timeUs <= positionUs)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return lo == 0 ? -1 : int(lo - 1);
+    std::wstring id;
+    for (wchar_t c : trackId)
+        if (std::iswdigit(c))
+            id.push_back(c);
+    return id;
 }
 
-std::shared_ptr<const LyricDoc> LyricCache::Get(const std::wstring& trackId)
+} // namespace
+
+LyricCache::~LyricCache()
 {
     {
         std::lock_guard g(lock_);
-        if (auto it = cache_.find(trackId); it != cache_.end())
-            return it->second;
-        if (auto it = askedMs_.find(trackId); it != askedMs_.end() && ClockMs() < it->second)
-            return nullptr; // asked and not found a little while ago
-        if (!inFlight_.insert(trackId).second)
-            return nullptr; // a fetch is out for it already
+        stopping_ = true;
     }
-    // Off the caller's thread (the media worker's, which also follows the sound): the bars do not
-    // wait for the network. Done, the next read of the snapshot carries it (or, none, the ask is
-    // tried again after a while).
-    std::thread([this, trackId] {
-        winrt::init_apartment(winrt::apartment_type::multi_threaded); // the Json parser's, its own apartment
-        std::wstring id;
-        for (wchar_t c : trackId)
-            if (std::iswdigit(c))
-                id.push_back(c);
+    if (worker_.joinable())
+        worker_.join();
+}
+
+void LyricCache::Run()
+{
+    winrt::init_apartment(winrt::apartment_type::multi_threaded); // the Json parser's, its own apartment
+    for (;;) {
+        std::wstring trackId;
+        {
+            std::unique_lock g(lock_);
+            while (queue_.empty() && !stopping_)
+                workerIdle_.wait(g);
+            if (stopping_)
+                return;
+            trackId = std::move(queue_.front());
+            queue_.erase(queue_.begin());
+        }
+        const std::wstring id = IdOf(trackId);
         std::shared_ptr<const LyricDoc> doc = id.empty() ? nullptr : ParseLrc(FetchLrc(id));
         if (!doc)
             Log(L"lyrics: none for track %s", id.empty() ? trackId.c_str() : id.c_str());
@@ -222,8 +213,24 @@ std::shared_ptr<const LyricDoc> LyricCache::Get(const std::wstring& trackId)
         askedMs_[trackId] = uint64_t(ClockMs() + 10 * 60 * 1000.0);
         if (askedMs_.size() > 128)
             askedMs_.erase(askedMs_.begin());
-        inFlight_.erase(trackId);
-    }).detach();
+        waiting_.erase(trackId);
+    }
+}
+
+std::shared_ptr<const LyricDoc> LyricCache::Get(const std::wstring& trackId)
+{
+    std::lock_guard g(lock_);
+    if (auto it = cache_.find(trackId); it != cache_.end())
+        return it->second;
+    if (auto it = askedMs_.find(trackId); it != askedMs_.end() && ClockMs() < it->second)
+        return nullptr; // asked and not found a little while ago
+    if (waiting_.contains(trackId))
+        return nullptr; // queued for the fetcher already
+    waiting_.insert(trackId);
+    queue_.push_back(trackId);
+    if (!worker_.joinable())
+        worker_ = std::thread([this] { Run(); });
+    workerIdle_.notify_one();
     return nullptr;
 }
 

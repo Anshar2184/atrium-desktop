@@ -2,6 +2,7 @@
 
 #include "bar.h"
 #include "log.h"
+#include "render/music_lyrics.h"
 #include "posted.h"
 #include "settings.h"
 
@@ -249,9 +250,22 @@ void ExtrasHost::OnMedia(const MediaSnapshot& snapshot)
     last_ = snapshot;
     // Every bar learns whether the entry is there (a layout) and wakes for the bars' motion.
     const std::wstring tip = MusicTip();
-    // The entry's lyrics (shell/lyrics.h): the track's lines and the timeline to find the line by.
-    const std::shared_ptr<const MusicLyrics> lyrics =
-        lyricsOn_ && snapshot.lyrics ? std::make_shared<const MusicLyrics>(MusicLyrics{snapshot.lyrics, snapshot.timeline}) : nullptr;
+    // The entry's lyrics (render/music_lyrics.h): the shell's lines and timeline, as the render
+    // side sees them (the layers do not share headers).
+    std::shared_ptr<const MusicLyrics> lyrics;
+    if (lyricsOn_ && snapshot.lyrics && !snapshot.lyrics->lines.empty()) {
+        auto m = std::make_shared<MusicLyrics>();
+        m->lines.reserve(snapshot.lyrics->lines.size());
+        for (const LyricLine& l : snapshot.lyrics->lines)
+            m->lines.push_back({l.timeUs, l.text});
+        const MediaTimeline& tl = snapshot.timeline;
+        m->startUs = tl.startUs;
+        m->endUs = tl.endUs;
+        m->anchorPosUs = tl.anchorPosUs;
+        m->anchorMs = tl.anchorMs;
+        m->rate = tl.rate;
+        lyrics = std::move(m);
+    }
     forBars_([&](Bar& bar) { bar.SetMusic(feed_, shown, tip, lyrics); });
     if (changed)
         Log(L"now playing: entry %s", shown ? L"shown" : L"gone");

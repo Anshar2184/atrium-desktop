@@ -133,9 +133,8 @@ public sealed partial class MainWindow
             "Right of the status entry, while a music or video app is playing. Its five bars move with the sound.", (s, on) => s.ShowNowPlaying = on);
         _npPausedSwitch = Toggle("Keep while paused", "Keep now playing while paused", "", (s, on) => s.NowPlayingShowPaused = on);
         _npLyricsSwitch = Toggle("Show lyrics", "Now playing lyrics",
-            "The playing track's lyrics in the entry (NetEase Cloud Music), at most a few characters, scrolling when longer.", (s, on) => s.NowPlayingLyrics = on);
-        _npLyricsSwitch = Toggle("Show lyrics", "Now playing lyrics",
-            "The playing track's lyrics in the entry (NetEase Cloud Music), at most a few characters, scrolling when longer.", (s, on) => s.NowPlayingLyrics = on);
+            "The playing track's lyrics in the entry (NetEase Cloud Music), a few characters at most, longer ones scroll.",
+            (s, on) => s.NowPlayingLyrics = on);
         _npMotion = Segments("nowplayingmotion", [("Off", "off"), ("Subtle", "subtle"), ("Standard", "normal"), ("Vivid", "vivid")],
             tag => CurrentSettings.NowPlayingMotion = tag);
         _npRhythm = Segments("nowplayingrhythm", [("Follows the music", "live"), ("Steady animation", "loop")],

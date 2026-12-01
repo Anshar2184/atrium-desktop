@@ -22,7 +22,6 @@
 #include "render/genie_renderer.h"
 #include "render/glass_panel.h"
 #include "settings.h"
-#include "shell/lyrics.h"
 #include "shell/task_model.h"
 #include "shell/displays.h"
 

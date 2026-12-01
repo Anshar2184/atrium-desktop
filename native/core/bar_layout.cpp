@@ -250,7 +250,7 @@ Bar::LayoutMetrics Bar::ComputeLayoutMetrics(const RelayoutTarget& target)
     m.sepGap = Px(8, s);
     m.mag = float(std::clamp(st.magnify, 1.0, 2.0));
     // The music entry's lyrics (shell/lyrics.h) take their room beside its icon, on the horizontal bar only.
-    m.musicLyric = m.showMusic && st.nowPlayingLyrics && !Vertical(target.edge) && musicLyricShown_ && musicLyrics_ && musicLyrics_->doc;
+    m.musicLyric = m.showMusic && st.nowPlayingLyrics && !Vertical(target.edge) && musicLyricShown_ && musicLyrics_ && !musicLyrics_->lines.empty();
     m.musicW = m.showMusic ? m.plate + (m.musicLyric ? int(std::lround(double(kLyricChars) * LyricFontOf(float(m.barH)))) + Px(10, s) : 0) : 0;
 
     // Clock block sized for its widest possible text, or its two stacked lines on a side edge.

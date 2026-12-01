@@ -541,21 +541,17 @@ void BarPainter::DrawStatusIcons(ID2D1DeviceContext2* d2d, const SystemStatus& s
         DrawStatusBatteryIcon(d2d, factory.get(), brush, ink, darkInk, vertical ? cx - batteryW / 2 : x, vertical ? y : cy, h, stroke, st);
 }
 
-// The now-playing entry's current lyric line beside its icon (shell/lyrics.h): the line the track is
-// in, at most kLyricChars of the bar's face; one longer scrolls through while the track plays and
-// waits at its start otherwise. Drawn in the entry's own coordinates, the transform already identity.
+// The now-playing entry's current lyric line beside its icon (render/music_lyrics.h): the line the
+// track is in, at most kLyricChars of the bar's face; one longer scrolls through while the track
+// plays and waits at its start otherwise. Drawn in the entry's coordinates, the transform identity.
 void BarPainter::DrawMusicLyric(ID2D1DeviceContext2* d2d, const BarScene& scene, const SceneItem& /*it*/, const D2D1_RECT_F& plateArea,
                                 const D2D1_RECT_F& iconArea, ID2D1SolidColorBrush* brush, D2D1_COLOR_F ink)
 {
-    if (!scene.musicLyrics || !scene.musicLyrics->doc)
-        return;
-    const LyricDoc& doc = *scene.musicLyrics->doc;
-    if (doc.lines.empty())
-        return;
-    const int idx = doc.LineAt(scene.musicLyrics->timeline.PositionUs(ClockMs()));
+    const MusicLyrics& lyrics = *scene.musicLyrics;
+    const int idx = lyrics.LineAt(lyrics.PositionUs(ClockMs()));
     if (idx < 0)
         return;
-    const std::wstring& text = doc.lines[size_t(idx)].text;
+    const std::wstring& text = lyrics.lines[size_t(idx)].text;
     if (text.empty())
         return;
     const float s = scene.scale;

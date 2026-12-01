@@ -71,10 +71,10 @@ void Bar::ClickEntry(const std::wstring& key)
 void Bar::SetMusic(std::shared_ptr<const MusicFeed> feed, bool shown, std::wstring tip, std::shared_ptr<const MusicLyrics> lyrics)
 {
     musicTip_ = std::move(tip);
-    const bool lyricShown = lyrics && lyrics->doc;
+    const bool lyricShown = lyrics && !lyrics->lines.empty();
     // The entry's room for the lyrics is part of the layout: lyrics coming or going relayout once.
     const bool relayout = shown != musicShown_ || lyricShown != musicLyricShown_;
-    if (lyrics != musicLyrics_ || (lyrics && lyrics->doc != (musicLyrics_ ? musicLyrics_->doc : nullptr)))
+    if (lyrics != musicLyrics_)
         ++musicLyricEpoch_;
     musicLyricShown_ = lyricShown;
     {
