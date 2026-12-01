@@ -88,6 +88,8 @@ struct Bar::LayoutMetrics {
     bool showNotifications = false;
     bool showDesktop = false;
     bool showMusic = false;
+    bool musicLyric = false;
+    int musicW = 0;
     bool showStacks = false;
     int rightCount = 0;
     int groupGap = 0;
@@ -192,7 +194,8 @@ void Bar::FitAppStrip(LayoutMetrics& m, float scale, int screenW, int maxW, int 
         int w = 2 * padFor(p) + prefix;                                    // logo / Launchpad and the air after
         w += slots ? slots * p + (slots - 1) * g : 0;                      // apps
         if (m.rightCount)
-            w += 2 * m.sepGap + p * rightPlates + (m.showStatus ? statusExtra : 0) + m.clockW + m.deskW + (m.rightCount - 1) * g;
+            w += 2 * m.sepGap + p * rightPlates + (m.showStatus ? statusExtra : 0) + (m.showMusic ? m.musicW - m.plate : 0) + m.clockW + m.deskW +
+                 (m.rightCount - 1) * g;
         return std::max(w, m.barH * 2);
     };
     // Too many apps: tighten the gaps, then the plates; what still does not fit
@@ -246,6 +249,9 @@ Bar::LayoutMetrics Bar::ComputeLayoutMetrics(const RelayoutTarget& target)
     m.gap = std::max(Px(2, s), Px(st.iconSpacing, s));
     m.sepGap = Px(8, s);
     m.mag = float(std::clamp(st.magnify, 1.0, 2.0));
+    // The music entry's lyrics (shell/lyrics.h) take their room beside its icon, on the horizontal bar only.
+    m.musicLyric = m.showMusic && st.nowPlayingLyrics && !Vertical(target.edge) && musicLyricShown_ && musicLyrics_ && musicLyrics_->doc;
+    m.musicW = m.showMusic ? m.plate + (m.musicLyric ? int(std::lround(double(kLyricChars) * LyricFontOf(float(m.barH)))) + Px(10, s) : 0) : 0;
 
     // Clock block sized for its widest possible text, or its two stacked lines on a side edge.
     m.timePx = float(m.barH) * 0.25f;
@@ -388,7 +394,7 @@ void Bar::BuildLayoutScene(const RelayoutTarget& target, const LayoutMetrics& m)
     std::array<RightEntry, 8> right{{{kDesktopKey, m.deskW, L"", m.showDesktop},
                                      {kNotifyKey, m.plate, dnd_ ? L"\uE7ED" : L"\uEA8F", m.showNotifications},
                                      {kClockKey, m.clockW, L"", m.clockW != 0},
-                                     {kMusicKey, m.plate, L"", m.showMusic},
+                                     {kMusicKey, m.musicW, L"", m.showMusic},
                                      {kStatusKey, m.statusW, L"", m.showStatus},
                                      {kImeKey, m.plate, L"", m.showIme},
                                      {kTrayKey, m.plate, L"\uE70E", m.showTray},

@@ -37,6 +37,9 @@ private:
 // The queued track named `title` (by `artist`, when the queue has several of that name); 0: not found.
 int64_t NeteaseTrackLengthUs(const std::wstring& title, const std::wstring& artist);
 
+// The queued track (with its id, for the lyrics) named `title` by `artist`; nullptr: not found there yet.
+const NeteaseQueuedTrack* NeteaseQueuedTrackOf(const std::wstring& title, const std::wstring& artist);
+
 // The tracks the user likes (the player's 我喜欢的音乐, its playlist of specialType 5), as the player keeps
 // them in its local database (Library\webdb.dat, SQLite, read with Windows' own winsqlite3): read again
 // whenever that file is written, so a heart given in the player shows on the card a moment later.

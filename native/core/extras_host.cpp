@@ -103,6 +103,9 @@ void ExtrasHost::Apply(const Settings& s, float radius)
     const bool rhythmChanged = loop != feed_->loop.exchange(loop, std::memory_order_relaxed);
     liveRhythm_ = s.nowPlayingMotion != L"off" && !loop;
     musicOn_ = s.showNowPlaying;
+    const bool lyricsOn = s.nowPlayingLyrics;
+    const bool lyricsChanged = lyricsOn != lyricsOn_;
+    lyricsOn_ = lyricsOn;
     if (musicOn_ && !media_) {
         samplingActive_.reset();
         const std::shared_ptr<MusicFeed> feed = feed_;
@@ -126,6 +129,8 @@ void ExtrasHost::Apply(const Settings& s, float radius)
         samplingActive_.reset();
         OnMedia(MediaSnapshot{}); // the entry and its card go with the setting
     }
+    if (lyricsChanged && last_.active)
+        OnMedia(last_); // the entry's lyrics follow the setting at once
     if (media_) {
         media_->SetFilter(s.nowPlayingShowPaused, s.nowPlayingAppMode, s.nowPlayingApps);
         UpdateSampling();
@@ -244,7 +249,10 @@ void ExtrasHost::OnMedia(const MediaSnapshot& snapshot)
     last_ = snapshot;
     // Every bar learns whether the entry is there (a layout) and wakes for the bars' motion.
     const std::wstring tip = MusicTip();
-    forBars_([&](Bar& bar) { bar.SetMusic(feed_, shown, tip); });
+    // The entry's lyrics (shell/lyrics.h): the track's lines and the timeline to find the line by.
+    const std::shared_ptr<const MusicLyrics> lyrics =
+        lyricsOn_ && snapshot.lyrics ? std::make_shared<const MusicLyrics>(MusicLyrics{snapshot.lyrics, snapshot.timeline}) : nullptr;
+    forBars_([&](Bar& bar) { bar.SetMusic(feed_, shown, tip, lyrics); });
     if (changed)
         Log(L"now playing: entry %s", shown ? L"shown" : L"gone");
     card_.Update(snapshot);

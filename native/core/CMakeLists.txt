@@ -77,6 +77,7 @@ add_library(atrium_core_lib STATIC
     shell/media_app.cpp
     shell/media_players.cpp
     shell/media_session.cpp
+    shell/lyrics.cpp
     shell/netease_memory.cpp
     shell/netease_tracks.cpp
     shell/projection.cpp

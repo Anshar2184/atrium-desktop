@@ -68,6 +68,7 @@ internal sealed partial class BarSettings
     public bool LaunchpadHideLabels { get; set; }      // hide app/folder names under Launchpad tiles
     public bool ShowNowPlaying { get; set; } = true;
     public bool NowPlayingShowPaused { get; set; } = true;
+    public bool NowPlayingLyrics { get; set; } = true;
     public string NowPlayingMotion { get; set; } = "normal"; // off | subtle | normal | vivid
     public string NowPlayingRhythm { get; set; } = "live"; // live | loop
     public string NowPlayingAppMode { get; set; } = "all";   // all | allow | block
@@ -208,7 +209,8 @@ internal sealed partial class BarSettings
         ShowRunning == o.ShowRunning && ShowLaunchpad == o.ShowLaunchpad &&
         LaunchpadMaterial == o.LaunchpadMaterial && LaunchpadLayout == o.LaunchpadLayout && LaunchpadHideLabels == o.LaunchpadHideLabels &&
         ShowNowPlaying == o.ShowNowPlaying &&
-        NowPlayingShowPaused == o.NowPlayingShowPaused && NowPlayingMotion == o.NowPlayingMotion && NowPlayingRhythm == o.NowPlayingRhythm &&
+        NowPlayingShowPaused == o.NowPlayingShowPaused && NowPlayingLyrics == o.NowPlayingLyrics && NowPlayingMotion == o.NowPlayingMotion &&
+        NowPlayingRhythm == o.NowPlayingRhythm &&
         NowPlayingAppMode == o.NowPlayingAppMode && NowPlayingApps.SequenceEqual(o.NowPlayingApps, StringComparer.OrdinalIgnoreCase) &&
         ShowFolderStacks == o.ShowFolderStacks &&
         FolderStackLayout == o.FolderStackLayout && FolderStackMax == o.FolderStackMax &&

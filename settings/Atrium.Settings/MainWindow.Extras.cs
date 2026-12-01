@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private Border? _npStage, _stStage, _lpStage;
     private Canvas? _npCanvas, _stCanvas, _lpCanvas;
     private ModuleScene? _npScene, _stScene, _lpScene;
-    private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _stSwitch;
+    private ToggleTile? _launchpadSwitch, _lpHideLabelsSwitch, _npSwitch, _npPausedSwitch, _npLyricsSwitch, _stSwitch;
     private SegmentTrack? _lpLayout, _lpMaterial, _npMotion, _npRhythm, _stLayout, _stMax;
     private StackPanel? _stList, _stFileList;
     private TextBlock? _stCount, _stFileCount;
@@ -132,11 +132,15 @@ public sealed partial class MainWindow
         _npSwitch = Toggle("Show on the taskbar", "Show now playing",
             "Right of the status entry, while a music or video app is playing. Its five bars move with the sound.", (s, on) => s.ShowNowPlaying = on);
         _npPausedSwitch = Toggle("Keep while paused", "Keep now playing while paused", "", (s, on) => s.NowPlayingShowPaused = on);
+        _npLyricsSwitch = Toggle("Show lyrics", "Now playing lyrics",
+            "The playing track's lyrics in the entry (NetEase Cloud Music), at most a few characters, scrolling when longer.", (s, on) => s.NowPlayingLyrics = on);
+        _npLyricsSwitch = Toggle("Show lyrics", "Now playing lyrics",
+            "The playing track's lyrics in the entry (NetEase Cloud Music), at most a few characters, scrolling when longer.", (s, on) => s.NowPlayingLyrics = on);
         _npMotion = Segments("nowplayingmotion", [("Off", "off"), ("Subtle", "subtle"), ("Standard", "normal"), ("Vivid", "vivid")],
             tag => CurrentSettings.NowPlayingMotion = tag);
         _npRhythm = Segments("nowplayingrhythm", [("Follows the music", "live"), ("Steady animation", "loop")],
             tag => CurrentSettings.NowPlayingRhythm = tag);
-        return Side("Now Playing", _npSwitch, _npPausedSwitch, Row("Bars' rhythm", _npRhythm), Row("Bars' motion", _npMotion));
+        return Side("Now Playing", _npSwitch, _npPausedSwitch, _npLyricsSwitch, Row("Bars' rhythm", _npRhythm), Row("Bars' motion", _npMotion));
     }
 
     private StackPanel BuildStacksSide()
@@ -269,6 +273,7 @@ public sealed partial class MainWindow
         Check(_lpMaterial, s.LaunchpadMaterial == "tint" ? "tint" : "bar");
         _npSwitch?.IsOn = s.ShowNowPlaying;
         _npPausedSwitch?.IsOn = s.NowPlayingShowPaused;
+        _npLyricsSwitch?.IsOn = s.NowPlayingLyrics;
         Check(_npMotion, MotionTags.Contains(s.NowPlayingMotion) ? s.NowPlayingMotion : "normal");
         Check(_npRhythm, s.NowPlayingRhythm == "loop" ? "loop" : "live");
         RefreshPlayers();

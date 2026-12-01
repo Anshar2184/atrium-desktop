@@ -52,6 +52,7 @@ internal sealed partial class BarSettings
             ["launchpadHideLabels"] = LaunchpadHideLabels,
             ["showNowPlaying"] = ShowNowPlaying,
             ["nowPlayingShowPaused"] = NowPlayingShowPaused,
+            ["nowPlayingLyrics"] = NowPlayingLyrics,
             ["nowPlayingMotion"] = NowPlayingMotion,
             ["nowPlayingRhythm"] = NowPlayingRhythm,
             ["nowPlayingAppMode"] = NowPlayingAppMode,
@@ -368,6 +369,7 @@ internal sealed partial class BarSettings
         s.LaunchpadHideLabels = Flag("launchpadHideLabels", f.LaunchpadHideLabels);
         s.ShowNowPlaying = Flag("showNowPlaying", f.ShowNowPlaying);
         s.NowPlayingShowPaused = Flag("nowPlayingShowPaused", f.NowPlayingShowPaused);
+        s.NowPlayingLyrics = Flag("nowPlayingLyrics", f.NowPlayingLyrics);
         string motion = Str("nowPlayingMotion", f.NowPlayingMotion);
         s.NowPlayingMotion = motion is "off" or "subtle" or "vivid" ? motion : "normal";
         s.NowPlayingRhythm = Str("nowPlayingRhythm", f.NowPlayingRhythm) == "loop" ? "loop" : "live";

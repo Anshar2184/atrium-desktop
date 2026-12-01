@@ -703,6 +703,8 @@ void Bar::Publish(bool bar)
         snapshot_.scale = scale_;
         snapshot_.visible = visible_ && !slidOut_;
         snapshot_.scene.music = music_;
+        snapshot_.scene.musicLyrics = musicLyrics_;
+        snapshot_.scene.musicLyricEpoch = musicLyricEpoch_;
         snapshot_.panels.clear();
         for (const auto& [hwnd, p] : panels_)
             snapshot_.panels.push_back(p);

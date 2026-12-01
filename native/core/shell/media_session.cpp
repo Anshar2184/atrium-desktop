@@ -4,6 +4,7 @@
 #include "log.h"
 #include "posted.h"
 #include "shell/audio_meter.h"
+#include "shell/lyrics.h"
 #include "shell/media_app.h"
 #include "shell/media_players.h"
 #include "shell/netease_tracks.h"
@@ -186,7 +187,8 @@ bool SnapshotChanged(const MediaSnapshot& a, const MediaSnapshot& b)
     return TimelineChanged(a.timeline, b.timeline) || a.active != b.active || a.sessionId != b.sessionId || a.appId != b.appId || a.appName != b.appName ||
            a.title != b.title || a.artist != b.artist || a.album != b.album || a.state != b.state || a.canPlayPause != b.canPlayPause ||
            a.canNext != b.canNext || a.canPrevious != b.canPrevious || a.canSeek != b.canSeek || a.canLike != b.canLike || a.liked != b.liked ||
-           a.canLyrics != b.canLyrics || a.artworkVersion != b.artworkVersion || a.sessionIndex != b.sessionIndex || a.sessionCount != b.sessionCount;
+           a.canLyrics != b.canLyrics || a.lyrics != b.lyrics || a.artworkVersion != b.artworkVersion || a.sessionIndex != b.sessionIndex ||
+           a.sessionCount != b.sessionCount;
 }
 
 bool IsRpcError(HRESULT hr)
@@ -211,6 +213,8 @@ struct TrackedSession {
     size_t artworkBytes = 0;
     GsmtcTimelineTracker gsmtc;
     NeteaseTimeline netease; // NetEase Cloud Music's, which it does not report
+    std::wstring lyricId;    // the track the lyrics were fetched for (NetEase; shell/lyrics.h)
+    std::shared_ptr<const LyricDoc> lyrics;
 };
 
 struct FilterConfig {
@@ -572,6 +576,18 @@ private:
         const MediaPlayer player = PlayerOf(ts.appId);
         if (!outSnap.timeline.Seekable() && player == MediaPlayer::Netease)
             ts.netease.Fill(ts.title, ts.artist, playing, nowMs, outSnap.timeline);
+        // Its lyrics for the bar's entry (shell/lyrics.h), by the track's id in the player's queue.
+        // Asked again each read until the fetch (or its none) is in the cache; then it is the same.
+        if (player == MediaPlayer::Netease) {
+            if (const NeteaseQueuedTrack* queued = NeteaseQueuedTrackOf(ts.title, ts.artist)) {
+                ts.lyricId = queued->id;
+                ts.lyrics = Lyrics().Get(queued->id);
+            } else if (!ts.lyricId.empty()) {
+                ts.lyricId.clear(); // the queue does not name the track yet: asked again as it lands
+                ts.lyrics.reset();
+            }
+        }
+        outSnap.lyrics = player == MediaPlayer::Netease ? ts.lyrics : nullptr;
         // What the players do beyond Windows' controls (media_players.h).
         outSnap.canLike = PlayerLikes(player);
         if (player == MediaPlayer::Netease)

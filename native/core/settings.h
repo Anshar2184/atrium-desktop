@@ -71,6 +71,7 @@ struct Settings {
     bool launchpadHideLabels = false; // hide app/folder names under Launchpad tiles
     bool showNowPlaying = true;      // the now-playing entry (visible while a player has a media session)
     bool nowPlayingShowPaused = true;
+    bool nowPlayingLyrics = true;    // the entry shows the playing track's lyrics (NetEase; shell/lyrics.h)
     std::wstring nowPlayingMotion = L"normal"; // off | subtle | normal | vivid
     std::wstring nowPlayingRhythm = L"live";   // live: the bars follow the sound | loop: a steady animation
     std::wstring nowPlayingAppMode = L"all";   // all | allow | block

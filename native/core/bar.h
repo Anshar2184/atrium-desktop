@@ -22,6 +22,7 @@
 #include "render/genie_renderer.h"
 #include "render/glass_panel.h"
 #include "settings.h"
+#include "shell/lyrics.h"
 #include "shell/task_model.h"
 #include "shell/displays.h"
 
@@ -145,8 +146,9 @@ public:
     // Launchpad (#launchpad), the now-playing entry (#music) and the folder stack (#stacks).
     std::function<void(const std::wstring& key, RECT anchor)> onExtraClick;
     // The now-playing entry, right of the status entry, while `shown` (a player has a session); its
-    // bars move with `feed`; `tip` its tooltip (the track). Every call wakes the render thread.
-    void SetMusic(std::shared_ptr<const MusicFeed> feed, bool shown, std::wstring tip);
+    // bars move with `feed`; `tip` its tooltip (the track); `lyrics` the track's lines and the timeline
+    // to follow them by (the entry then widens to show the current one). Every call wakes the render thread.
+    void SetMusic(std::shared_ptr<const MusicFeed> feed, bool shown, std::wstring tip, std::shared_ptr<const MusicLyrics> lyrics = nullptr);
     void WakeRender();
     // The overflow entry: apps that did not fit, in bar order.
     std::function<void(const std::vector<std::wstring>& keys, RECT anchor)> onOverflow;
@@ -335,7 +337,10 @@ private:
     bool dnd_ = false;
     // The now-playing entry (SetMusic): its level feed (under lock_, read through the snapshot), whether it shows, its tooltip.
     std::shared_ptr<const MusicFeed> music_;
+    std::shared_ptr<const MusicLyrics> musicLyrics_;
     bool musicShown_ = false;
+    bool musicLyricShown_ = false;
+    uint64_t musicLyricEpoch_ = 0; // the lyrics changed: the entry's text redrawn even when nothing moves
     std::wstring musicTip_;
     SystemStatus status_;
     bool belowTray_ = false;   // yielded to the system taskbar the user is using

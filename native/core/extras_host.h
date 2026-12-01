@@ -73,7 +73,7 @@ private:
     FolderStackPopup stacks_;
     std::unique_ptr<MediaSessionWatcher> media_;
     MediaSnapshot last_;
-    bool musicOn_ = false, musicShown_ = false, stacksOn_ = false, launchpadOn_ = false;
+    bool musicOn_ = false, musicShown_ = false, lyricsOn_ = false, stacksOn_ = false, launchpadOn_ = false;
     bool liveRhythm_ = false, stacksCached_ = false;
     std::optional<bool> samplingActive_;
     std::vector<std::wstring> lastFolderStacks_;

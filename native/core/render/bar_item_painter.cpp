@@ -5,6 +5,7 @@
 #include "round_stroke.h"
 #include "ui_font.h"
 #include "wifi_glyph.h"
+#include "../clock.h"
 #include "../motion.h"
 
 #include <algorithm>
@@ -312,6 +313,9 @@ void BarPainter::DrawItem(ID2D1DeviceContext2* d2d, const BarScene& scene, const
     }
     d2d->SetTransform(D2D1::Matrix3x2F::Identity());
 
+    if (it.key == L"#music")
+        DrawMusicLyric(d2d, scene, it, plateArea, iconArea, brush, ink);
+
     if (m.dot > 0.01f && lift < 0.99f) {
         const bool lit = it.attention && scene.alertLight;
         D2D1_COLOR_F c = lit ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.98f) : BarInkColor(m.dotInk.Value(lastMs_));
@@ -535,6 +539,50 @@ void BarPainter::DrawStatusIcons(ID2D1DeviceContext2* d2d, const SystemStatus& s
 
     if (st.battery)
         DrawStatusBatteryIcon(d2d, factory.get(), brush, ink, darkInk, vertical ? cx - batteryW / 2 : x, vertical ? y : cy, h, stroke, st);
+}
+
+// The now-playing entry's current lyric line beside its icon (shell/lyrics.h): the line the track is
+// in, at most kLyricChars of the bar's face; one longer scrolls through while the track plays and
+// waits at its start otherwise. Drawn in the entry's own coordinates, the transform already identity.
+void BarPainter::DrawMusicLyric(ID2D1DeviceContext2* d2d, const BarScene& scene, const SceneItem& /*it*/, const D2D1_RECT_F& plateArea,
+                                const D2D1_RECT_F& iconArea, ID2D1SolidColorBrush* brush, D2D1_COLOR_F ink)
+{
+    if (!scene.musicLyrics || !scene.musicLyrics->doc)
+        return;
+    const LyricDoc& doc = *scene.musicLyrics->doc;
+    if (doc.lines.empty())
+        return;
+    const int idx = doc.LineAt(scene.musicLyrics->timeline.PositionUs(ClockMs()));
+    if (idx < 0)
+        return;
+    const std::wstring& text = doc.lines[size_t(idx)].text;
+    if (text.empty())
+        return;
+    const float s = scene.scale;
+    const float px = LyricFontOf(scene.bar.bottom - scene.bar.top);
+    const D2D1_RECT_F box = D2D1::RectF(iconArea.right + 2.f * s, plateArea.top, plateArea.right - 6.f * s, plateArea.bottom);
+    if (!(box.right - box.left >= px * 2.f) || !std::isfinite(box.right - box.left))
+        return;
+    IDWriteTextFormat* const f = Format(px, DWRITE_FONT_WEIGHT_NORMAL);
+    if (!f)
+        return;
+    const float w = MeasureUiText(dwrite_.get(), text, px, DWRITE_FONT_WEIGHT_NORMAL);
+    brush->SetColor(ink);
+    d2d->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    if (w <= box.right - box.left) {
+        DrawUiText(d2d, dwrite_.get(), text, f, box, brush); // it fits: centred, still
+    } else if (!(scene.music && scene.music->playing.load())) {
+        DrawUiText(d2d, dwrite_.get(), text, f, D2D1::RectF(box.left, box.top, box.left + w, box.bottom), brush); // paused: at its start
+    } else {
+        // Longer than its room: it scrolls through, a breath at each end, about 22 px a second.
+        constexpr double kPxPerMs = 22.0 / 1000.0, kEndPauseMs = 900.0;
+        const double span = double(w - (box.right - box.left));
+        const double cycle = kEndPauseMs + span / kPxPerMs + kEndPauseMs;
+        const double t = std::fmod(std::max(0.0, ClockMs()), cycle);
+        const double off = t < kEndPauseMs ? 0 : t < kEndPauseMs + span / kPxPerMs ? (t - kEndPauseMs) * kPxPerMs : span;
+        DrawUiText(d2d, dwrite_.get(), text, f, D2D1::RectF(box.left - float(off), box.top, box.left - float(off) + w, box.bottom), brush);
+    }
+    d2d->PopAxisAlignedClip();
 }
 
 } // namespace atrium

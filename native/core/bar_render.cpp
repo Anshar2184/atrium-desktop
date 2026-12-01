@@ -471,7 +471,7 @@ struct BarRender {
         std::wstring time, date;
         if (snap.settings.showClock)
             Bar::ClockStrings(time, date, snap.settings.showClockSeconds);
-        const std::wstring textKey = time + L"|" + date;
+        const std::wstring textKey = time + L"|" + date + L"|" + std::to_wstring(snap.scene.musicLyricEpoch);
         const double nowMs = frameNowMs;
         BarAnimation anim = painter.Animate(snap.scene, nowMs);
         clockInk.Target(dark ? 1.f : 0.f, nowMs);

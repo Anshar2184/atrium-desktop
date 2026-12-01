@@ -68,14 +68,19 @@ void Bar::ClickEntry(const std::wstring& key)
         onExtraClick(key, anchor);
 }
 
-void Bar::SetMusic(std::shared_ptr<const MusicFeed> feed, bool shown, std::wstring tip)
+void Bar::SetMusic(std::shared_ptr<const MusicFeed> feed, bool shown, std::wstring tip, std::shared_ptr<const MusicLyrics> lyrics)
 {
     musicTip_ = std::move(tip);
-    const bool relayout = shown != musicShown_;
-    musicShown_ = shown;
+    const bool lyricShown = lyrics && lyrics->doc;
+    // The entry's room for the lyrics is part of the layout: lyrics coming or going relayout once.
+    const bool relayout = shown != musicShown_ || lyricShown != musicLyricShown_;
+    if (lyrics != musicLyrics_ || (lyrics && lyrics->doc != (musicLyrics_ ? musicLyrics_->doc : nullptr)))
+        ++musicLyricEpoch_;
+    musicLyricShown_ = lyricShown;
     {
         std::lock_guard g(lock_);
         music_ = std::move(feed);
+        musicLyrics_ = std::move(lyrics);
     }
     if (relayout) {
         Relayout(); // the entry comes or goes
@@ -156,9 +161,12 @@ void Bar::PlaceRight(BarScene& scene, const std::array<RightEntry, 8>& right, co
         it.key = e.key;
         it.glyph = e.glyph;
         it.plate = plate;
-        // The icon's square centred on the plate; a wider entry draws across its slot.
+        // The icon's square centred on the plate; a wider entry draws across its slot, but the music
+        // one with lyrics keeps its icon square at its left and shows the lyric beside it.
         const bool square = e.width == m.plate;
-        const float il = square ? float(e.left) + float(m.plate - m.icon) / 2 : float(e.left), iw = square ? float(m.icon) : float(e.width);
+        const bool musicWide = e.key == kMusicKey && e.width > m.plate;
+        const float il = square || musicWide ? float(e.left) + float(m.plate - m.icon) / 2 : float(e.left),
+                    iw = square || musicWide ? float(m.icon) : float(e.width);
         it.icon = D2D1::RectF(il, m.iconTop, il + iw, m.iconTop + float(m.icon));
         it.badge = e.key == kNotifyKey ? unread_ : 0;
         scene.extras.push_back(std::move(it));

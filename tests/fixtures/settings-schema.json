@@ -51,6 +51,7 @@
     "launchpadHideLabels": {"type": "bool", "default": false},
     "showNowPlaying": {"type": "bool", "default": true},
     "nowPlayingShowPaused": {"type": "bool", "default": true},
+    "nowPlayingLyrics": {"type": "bool", "default": true},
     "nowPlayingMotion": {"type": "enum", "default": "normal", "values": ["off", "subtle", "normal", "vivid"], "fallback": "normal"},
     "nowPlayingRhythm": {"type": "enum", "default": "live", "values": ["live", "loop"], "fallback": "live"},
     "nowPlayingAppMode": {"type": "enum", "default": "all", "values": ["all", "allow", "block"], "fallback": "all"},

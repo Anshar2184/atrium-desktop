@@ -9,6 +9,7 @@
 
 #include "../bar_edge.h"
 #include "../icon_image.h"
+#include "../shell/lyrics.h"
 #include "../status.h"
 #include "bar_extras_painter.h"
 #include "glass_panel.h"
@@ -59,6 +60,9 @@ struct BarScene {
     // the glyph before it since imeMs (ClockMs).
     std::wstring imeGlyph, imePrevGlyph;
     std::shared_ptr<const MusicFeed> music; // the now-playing bars' level (Bar::SetMusic); null without the entry
+    // The entry's lyrics (shell/lyrics.h), while the track has them: the lines and the timeline; null otherwise.
+    std::shared_ptr<const MusicLyrics> musicLyrics;
+    uint64_t musicLyricEpoch = 0; // new lyrics: the entry's text drawn again even while nothing else moves
     double imeMs = 0;
     float separatorX = -1;     // < 0: none
     D2D1_RECT_F clock{};       // empty: no clock
@@ -175,6 +179,10 @@ private:
     };
     D2D1_ELLIPSE RunningDot(const BarScene& scene, const SceneItem& item, const Motion& motion) const;
     void DrawItem(ID2D1DeviceContext2* d2d, const BarScene& scene, const SceneItem& it, ID2D1SolidColorBrush* brush, D2D1_COLOR_F ink, D2D1_COLOR_F wash);
+    // The now-playing entry's current lyric line beside its icon (`plate` the entry's plate): a line
+    // of kLyricChars at most, static while it fits, scrolling through when it does not (shell/lyrics.h).
+    void DrawMusicLyric(ID2D1DeviceContext2* d2d, const BarScene& scene, const SceneItem& it, const D2D1_RECT_F& plateArea, const D2D1_RECT_F& iconArea,
+                        ID2D1SolidColorBrush* brush, D2D1_COLOR_F ink);
     winrt::com_ptr<IDWriteFactory3> dwrite_;
     winrt::com_ptr<ID2D1SolidColorBrush> contentBrush_;
     winrt::com_ptr<ID2D1Effect> shadow_;
