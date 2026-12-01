@@ -69,7 +69,7 @@ internal sealed partial class BarSettings
     public bool ShowNowPlaying { get; set; } = true;
     public bool NowPlayingShowPaused { get; set; } = true;
     public bool NowPlayingLyrics { get; set; } = true;
-    public bool TopLyricBar { get; set; } = false;
+    public bool TopLyricBar { get; set; }
     public string NowPlayingMotion { get; set; } = "normal"; // off | subtle | normal | vivid
     public string NowPlayingRhythm { get; set; } = "live"; // live | loop
     public string NowPlayingAppMode { get; set; } = "all";   // all | allow | block
