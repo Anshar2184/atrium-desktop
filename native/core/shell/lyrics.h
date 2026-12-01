@@ -30,6 +30,8 @@ struct LyricDoc {
 class LyricCache {
 public:
     ~LyricCache();
+    LyricCache(const LyricCache&) = delete;
+    LyricCache& operator=(const LyricCache&) = delete;
     // The track's lines from the cache; the first ask queues a fetch and returns null meanwhile.
     std::shared_ptr<const LyricDoc> Get(const std::wstring& trackId);
 
