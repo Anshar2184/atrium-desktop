@@ -28,7 +28,7 @@ RECT TopRect()
     if (!GetMonitorInfoW(monitor, &mi))
         return RECT{};
     const RECT& work = mi.rcWork;
-    const long h = long(std::lround(kHeight * PopupScale(work)));
+    const long h = std::lround(kHeight * PopupScale(work));
     return RECT{work.left, work.top, work.right, work.top + h};
 }
 
