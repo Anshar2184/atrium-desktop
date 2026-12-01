@@ -29,6 +29,7 @@ struct LyricDoc {
 // tracks' documents, and a while before a track without lyrics is asked again.
 class LyricCache {
 public:
+    LyricCache() = default;
     ~LyricCache();
     LyricCache(const LyricCache&) = delete;
     LyricCache& operator=(const LyricCache&) = delete;
