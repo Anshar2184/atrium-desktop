@@ -30,11 +30,13 @@ public:
 private:
     void Paint(Canvas& c);
     bool Message(UINT m, WPARAM w, LPARAM l, LRESULT& r);
+    float DesiredWidthDip() const; // the band hugs the current line (up to eight characters)
     static constexpr UINT_PTR kTickTimer = 0x4E51;
     static constexpr UINT kTickMs = 90; // smooth enough for the scroll
 
     Surface surface_;
     std::shared_ptr<const MusicLyrics> lyrics_;
+    float widthDip_ = 0.f; // last placed width; re-place only when the line's width changes
     bool shown_ = false;
     bool playing_ = false;
 };
