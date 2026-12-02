@@ -17,7 +17,7 @@ namespace {
 constexpr float kHeight = 30.f;
 constexpr float kFontPx = 18.f;
 constexpr size_t kMaxChars = 8;
-constexpr float kPadDip = 14.f; // breathing room at each end of the pill
+constexpr float kPadDip = 12.f; // breathing room at each end of the pill
 
 D2D1_COLOR_F PillColor() { return D2D1::ColorF(0.95f, 0.96f, 0.98f, 0.68f); }
 D2D1_COLOR_F PillInk() { return D2D1::ColorF(0.10f, 0.12f, 0.16f, 1.f); }
