@@ -16,7 +16,7 @@ namespace {
 // Height of the pill (DIP) and the lyric type size; its width hugs the current line.
 constexpr float kHeight = 30.f;
 constexpr float kFontPx = 18.f;
-constexpr size_t kMaxChars = 8;
+constexpr size_t kMaxChars = 12;
 constexpr float kPadDip = 12.f; // breathing room at each end of the pill
 
 D2D1_COLOR_F PillColor() { return D2D1::ColorF(0.95f, 0.96f, 0.98f, 0.68f); }
@@ -141,7 +141,7 @@ void LyricStrip::Paint(Canvas& c)
         // Short line (or paused): fit the whole line centred in the pill.
         c.Text(text, box, kFontPx, PillInk(), DWRITE_FONT_WEIGHT_NORMAL, 1);
     } else {
-        // Longer than eight characters: scroll the full line through the pill, a breath at each end.
+        // Longer than twelve characters: scroll the full line through the pill, a breath at each end.
         constexpr double kPxPerMs = 22.0 / 1000.0, kEndPauseMs = 900.0;
         const double span = double(textW - (box.right - box.left));
         const double cycle = kEndPauseMs + span / kPxPerMs + kEndPauseMs;
